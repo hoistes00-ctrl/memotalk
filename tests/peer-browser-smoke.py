@@ -63,12 +63,12 @@ def main():
             }""")
             phone.reload()
             phone.locator('.room[data-id=room1]').wait_for()
-            phone.wait_for_function("document.querySelector('#file-sync-state').textContent.includes('연결 복원됨')")
+            phone.wait_for_function("document.querySelector('#file-sync-message').textContent.includes('연결 복원됨')")
             sharing(phone)
             phone.get_by_role('button', name='Windows ↔ Android 양방향 공유', exact=True).click()
             phone.get_by_role('button', name='다른 기기의 공유 그룹 참여', exact=True).click()
             phone.get_by_role('button', name='폴더 선택', exact=True).click()
-            phone.wait_for_function("document.querySelector('#file-sync-state').textContent.includes('이 기기에서 새 공유 그룹')")
+            phone.wait_for_function("document.querySelector('#file-sync-message').textContent.includes('이 기기에서 새 공유 그룹')")
             assert phone.evaluate("localStorage.getItem('memotalk.fileMirror.auto')") == 'false'
             assert phone.evaluate("JSON.parse(localStorage.getItem('memotalk.fileMirror.lastError')).relativePath") == 'memotalk-peer-group.json'
             # Error notifications also expire; settings apply live and survive restart.
