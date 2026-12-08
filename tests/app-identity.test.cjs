@@ -11,12 +11,13 @@ test('all distributed UI and package versions use the same Modutalk identity',()
   const gradle=fs.readFileSync('android/app/build.gradle','utf8');
   const ui=fs.readFileSync('shared/index.html','utf8');
   assert.equal(info.displayName,'모두톡');assert.match(info.version,/^\d+\.\d+\.\d+$/);
-  assert.equal(pkg.version,info.version);assert.deepEqual(native,info);
+  assert.equal(pkg.version,info.windowsVersion||info.version);assert.deepEqual(native,{...info,version:info.windowsVersion||info.version});
+  assert.match(info.androidVersion,/^\d+\.\d+\.\d+$/);
   assert.equal(pkg.build.productName,info.displayName);assert.equal(pkg.build.nsis.shortcutName,info.displayName);
   assert.ok(pkg.build.files.includes('app-info.json'));
   assert.ok(ui.includes('<title>'+info.displayName+' '+info.version+'</title>'));
   assert.ok(ui.includes('<h1>'+info.displayName+'</h1>'));assert.ok(!ui.includes('메모톡'));
-  assert.match(gradle,/versionName appInfo\.version/);assert.match(gradle,/versionCode \(?appInfo\.androidVersionCode/);
+  assert.match(gradle,/versionName \(appInfo\.androidVersion \?: appInfo\.version\)/);assert.match(gradle,/versionCode \(?appInfo\.androidVersionCode/);
   assert.ok(!gradle.includes("applicationLabel:'메모톡"));assert.ok(!gradle.includes('공유 시험판'));
   const debugManifest=fs.readFileSync('android/app/src/debug/AndroidManifest.xml','utf8');
   assert.ok(debugManifest.includes('android:label="${applicationLabel}"'));assert.ok(!debugManifest.includes('메모톡 테스트'));

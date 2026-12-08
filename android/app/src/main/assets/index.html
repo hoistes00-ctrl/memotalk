@@ -321,14 +321,23 @@ body{position:relative;margin:0}
 .vault-line button{padding:8px 10px;min-height:40px;border-radius:9px;background:var(--surface-2);font-size:12px}
 .vault-line button.vault-danger{color:var(--danger)}
 /* Room multi-selection and finger-driven folder drop */
-.room-select-bar{display:flex;align-items:center;gap:8px;padding:9px 14px;background:var(--surface);border-bottom:1px solid var(--line);flex:0 0 auto}
+.room-select-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:9px 14px;background:var(--surface);border-bottom:1px solid var(--line);flex:0 0 auto}
 .room-select-bar[hidden]{display:none!important}
 .room-select-bar strong{flex:1;font-size:14px}
 .room-select-bar button{padding:8px 10px;border-radius:10px;background:var(--surface-2);font-size:13px;white-space:nowrap}
 .room-select-bar button.primary{background:var(--accent);color:var(--accent-ink);font-weight:600}
-.room-select-bar #room-select-delete{color:var(--danger);border:1px solid var(--danger)}
+.room-select-bar :is(#room-select-delete,#msg-select-delete){color:var(--danger);border:1px solid var(--danger)}
 .room-select-bar button:disabled{opacity:.45;cursor:not-allowed}
 .room-select-bar button:focus-visible{outline:2px solid var(--ink)}
+.room-location-bar{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#btn-select-memos{min-height:36px;flex-shrink:0;padding:4px 9px;color:var(--ink);background:var(--surface-2);border-radius:8px;text-decoration:none}
+.memo-select-check{display:none}
+.msg-select-mode .memo-select-check{display:grid;place-items:center;align-self:center;flex:0 0 34px;width:34px;min-height:34px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
+.msg-select-mode .memo-select-check[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.msg-select-mode .row{justify-content:flex-start;cursor:pointer;gap:4px}
+.msg-select-mode .row.selected .content{outline:2px solid var(--accent);border-radius:10px}
+.msg-select-mode .row .content{flex:1;min-width:0}
+.msg-select-mode .memo-select-check:focus-visible{outline:2px solid var(--ink)}
 .list.select-mode .room{position:relative;padding-right:42px!important}
 .list.select-mode .room.selected{background:color-mix(in srgb,var(--accent) 22%,var(--surface));}
 .list.select-mode .room.selected .av{box-shadow:0 0 0 2px var(--accent)}
@@ -444,6 +453,7 @@ body{position:relative;margin:0}
       <strong id="room-selected-count" aria-live="polite">0개 선택</strong>
       <button id="room-select-all" type="button">전체 선택</button>
       <button class="primary" id="room-select-move" type="button" disabled>이동</button>
+      <button id="room-select-copy" type="button" disabled>텍스트 복사</button>
       <button id="room-select-delete" type="button" disabled aria-label="선택한 메모방 삭제">삭제</button>
       <button id="room-select-cancel" type="button">취소</button>
     </div>
@@ -471,12 +481,19 @@ body{position:relative;margin:0}
         <button class="ibtn desktop-feature" id="btn-popout" aria-label="현재 메모방 새 창으로 열기" title="새 창으로 열기" type="button">▣</button>
         <button class="ibtn" id="btn-rmenu" aria-label="채팅방 메뉴"></button>
       </header>
-      <div class="room-location-bar gut"><button id="btn-room-location" type="button" aria-label="현재 폴더·저장 위치 보기" title="앱 안의 위치와 실제 저장 위치" aria-haspopup="dialog"><span id="room-location"></span> · 위치 보기</button></div>
+      <div class="room-location-bar gut"><button id="btn-room-location" type="button" aria-label="현재 폴더·저장 위치 보기" title="앱 안의 위치와 실제 저장 위치" aria-haspopup="dialog"><span id="room-location"></span> · 위치 보기</button><button id="btn-select-memos" type="button" aria-pressed="false">메모 선택</button></div>
       <div class="sbar room-sbar gut" id="rsearch" hidden>
         <label class="sfield"><span data-icon="search"></span><input id="rsearch-input" type="search" placeholder="대화 내용 검색" autocomplete="off"><span class="scount" id="rsearch-count"></span></label>
         <button class="ibtn" id="rs-up" aria-label="이전 결과"></button>
         <button class="ibtn" id="rs-down" aria-label="다음 결과"></button>
         <button class="ibtn" id="rs-close" aria-label="검색 닫기"></button>
+      </div>
+      <div class="room-select-bar" id="msg-select-bar" role="toolbar" aria-label="메모 선택 도구" hidden>
+        <strong id="msg-selected-count" aria-live="polite">0개 선택</strong>
+        <button id="msg-select-all" type="button">전체 선택</button>
+        <button id="msg-select-copy" type="button" disabled>텍스트 복사</button>
+        <button id="msg-select-delete" type="button" disabled>삭제</button>
+        <button id="msg-select-cancel" type="button">취소</button>
       </div>
       <div class="msgs gut" id="msgs" role="log"></div>
       <div class="composer gut">
@@ -1584,7 +1601,7 @@ const chosenRooms = new Set();
 let roomSelectionBusy = false;
 let undoMove = null;
 let roomGesture = null, dragGhost = null, dragHighlight = null, dragFrame = null;
-let skipNextRoomClick = false, roomClickReset = null;
+let skipRoomClickId = null, roomClickReset = null;
 const allItems = () => [...S.folders, ...S.rooms];
 const itemById = id => allItems().find(item => item.id === id);
 const relationField = item => item.kind === 'folder' ? 'parentId' : 'folderId';
@@ -1596,7 +1613,9 @@ function syncRoomSelection() {
   $('#room-select-bar').hidden = !roomSelectMode;
   $('#room-selected-count').textContent = `${chosenRooms.size}개 선택`;
   $('#room-select-move').disabled = !chosenRooms.size || roomSelectionBusy;
-  $('#room-select-delete').disabled = roomSelectionBusy || ![...chosenRooms].some(id => S.rooms.some(r => r.id === id));
+  const hasRooms = S.rooms.some(r => chosenRooms.has(r.id));
+  $('#room-select-delete').disabled = roomSelectionBusy || !hasRooms;
+  $('#room-select-copy').disabled = roomSelectionBusy || !hasRooms;
   for (const selector of ['#room-select-all', '#room-select-cancel', '#btn-select-items', '#move-undo']) $(selector).disabled = roomSelectionBusy;
   $('#btn-select-items').textContent = roomSelectMode ? '선택 종료' : '선택';
   $('#btn-select-items').setAttribute('aria-pressed', String(roomSelectMode));
@@ -1749,6 +1768,20 @@ async function showCurrentLocation(){
 }
 $('#btn-room-location').addEventListener('click',showCurrentLocation);
 $('#room-select-move').onclick = () => chooseBatchDestination();
+$('#room-select-copy').onclick = async () => {
+  if(roomSelectionBusy)return;
+  const rooms=sortedRooms().filter(room=>chosenRooms.has(room.id));
+  if(!rooms.length)return;
+  roomSelectionBusy=true;syncRoomSelection();
+  try{
+    const sections=await Promise.all(rooms.map(async room=>{
+      const memos=await backend.loadAllMsgs(room.id);
+      return [room.name,...memos.map(m=>m.text).filter(t=>typeof t==='string'&&t.trim())].join('\n');
+    }));
+    await copyText(sections.join('\n\n'));
+  }catch(_){toast('선택한 메모방을 읽지 못했어요.');}
+  finally{roomSelectionBusy=false;syncRoomSelection();}
+};
 $('#room-select-delete').onclick = async () => {
   if (roomSelectionBusy) return;
   const roomIds = [...chosenRooms].filter(id => S.rooms.some(r => r.id === id));
@@ -1837,9 +1870,9 @@ $('#move-undo').onclick = async () => {
   } finally { roomSelectionBusy = false; syncRoomSelection(); }
 };
 function saveFolded() { try { localStorage.setItem('memotalk.folderFolded', JSON.stringify(folded)); } catch (_) {} }
-function suppressRoomClickBriefly() {
-  skipNextRoomClick = true; clearTimeout(roomClickReset);
-  roomClickReset = setTimeout(() => { skipNextRoomClick = false; }, tuning.clickGuard);
+function suppressRoomClickBriefly(id) {
+  skipRoomClickId = id; clearTimeout(roomClickReset);
+  roomClickReset = setTimeout(() => { skipRoomClickId = null; }, tuning.clickGuard);
 }
 function clearDrag() {
   const gesture = roomGesture;
@@ -1855,9 +1888,9 @@ function clearDrag() {
 }
 function cancelDrag() {
   if (!roomGesture) return;
-  const active = roomGesture.dragging;
+  const active = roomGesture.dragging ? roomGesture.id : null;
   clearDrag();
-  if (active) { suppressRoomClickBriefly(); $('#move-live').textContent = '이동을 취소했어요.'; }
+  if (active) { suppressRoomClickBriefly(active); $('#move-live').textContent = '이동을 취소했어요.'; }
 }
 function moveGhost(clientX, clientY) {
   if (!dragGhost) return;
@@ -1974,7 +2007,8 @@ function startGesture(target, clientX, clientY, pointerId, touch) {
   const element = target.closest('[data-item-id]');
   if (!element || !listEl.contains(element)) return;
   if (roomGesture) { cancelDrag(); return; }
-  skipNextRoomClick = false; clearTimeout(roomClickReset);
+  skipRoomClickId = null; clearTimeout(roomClickReset);
+  if(touch && roomSelectMode && !target.closest('.drag-handle'))return;
   roomGesture = {id:element.dataset.itemId, x:clientX, y:clientY, startX:clientX, startY:clientY, pointerId, touch, moved:false, dragging:false};
   if (touch && target.closest('.drag-handle')) beginDrag();
   else roomGesture.timer = setTimeout(beginDrag, tuning.hold);
@@ -1997,13 +2031,14 @@ function finishGesture(clientX, clientY, cancelled) {
   const destination = target ? targetDestination(target) : undefined;
   clearDrag();
   if (gesture.dragging) {
-    suppressRoomClickBriefly();
+    suppressRoomClickBriefly(gesture.id);
     if (reorder) applyRoomReorder(gesture.ids[0], reorder.targetId, reorder.before);
     else if (target) batchMoveRooms(destination, gesture.ids);
     else if (gesture.moved) $('#move-live').textContent = '이동을 취소했어요. 원래 위치를 유지합니다.';
   }
 }
 listEl.addEventListener('pointerdown', event => {
+  if (event.isPrimary && event.button===0 && event.target.closest('[data-item-id]'))skipRoomClickId=null;
   if (event.pointerType === 'touch' || event.button !== 0 || !event.isPrimary) return;
   startGesture(event.target, event.clientX, event.clientY, event.pointerId, false);
 });
@@ -2055,10 +2090,13 @@ listEl.addEventListener('contextmenu', event => {
   if (!element) return;
   event.preventDefault();
   if (!roomGesture?.dragging) { clearDrag(); startRoomSelection(element.dataset.itemId); }
-  suppressRoomClickBriefly();
+  suppressRoomClickBriefly(element.dataset.itemId);
 });
 $('.pane-list').addEventListener('click', event => {
-  if (roomSelectionBusy || (skipNextRoomClick && event.target.closest('.room, .folderline'))) { event.preventDefault(); event.stopImmediatePropagation(); }
+  const item=event.target.closest('[data-item-id]');
+  const skip=skipRoomClickId!==null&&item?.dataset.itemId===skipRoomClickId;
+  if(skip)skipRoomClickId=null;
+  if(roomSelectionBusy||skip){event.preventDefault();event.stopImmediatePropagation();}
 }, true);
 listEl.addEventListener('click', event => {
   if (suppressClick || roomSelectionBusy) return;
@@ -2085,6 +2123,7 @@ listEl.addEventListener('click', event => {
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape') {
     if (roomGesture) cancelDrag();
+    else if (!sheetOpen && msgSelectMode) stopMemoSelection();
     else if (!sheetOpen) stopRoomSelection();
   }
 });
@@ -2364,10 +2403,86 @@ async function renderGlobalResults(){
 }
 
 /* ---------- room view ---------- */
+let msgSelectMode=false, msgSelectionBusy=false;
+const chosenMemos=new Set();
+function syncMemoSelection(){
+  const live=new Set(S.msgs.map(m=>m.id));
+  for(const id of chosenMemos)if(!live.has(id))chosenMemos.delete(id);
+  msgsEl.classList.toggle('msg-select-mode',msgSelectMode);
+  $('#msg-select-bar').hidden=!msgSelectMode;
+  $('#btn-select-memos').setAttribute('aria-pressed',String(msgSelectMode));
+  $('#btn-select-memos').textContent=msgSelectMode?'선택 종료':'메모 선택';
+  $('#btn-select-memos').disabled=msgSelectionBusy||(!msgSelectMode&&!S.msgs.length);
+  $('#msg-selected-count').textContent=chosenMemos.size+'개 선택';
+  $('#msg-select-copy').disabled=msgSelectionBusy||!S.msgs.some(m=>chosenMemos.has(m.id)&&m.text?.trim());
+  $('#msg-select-delete').disabled=msgSelectionBusy||!chosenMemos.size;
+  $('#msg-select-all').disabled=msgSelectionBusy||!S.msgs.length;
+  $('#msg-select-cancel').disabled=msgSelectionBusy;
+  for(const row of msgsEl.querySelectorAll('.row[data-id]')){
+    const selected=chosenMemos.has(row.dataset.id);
+    row.classList.toggle('selected',selected);
+    const button=row.querySelector('.memo-select-check');
+    button.setAttribute('aria-pressed',String(selected));button.textContent=selected?'✓':'';
+  }
+}
+function stopMemoSelection(){
+  if(msgSelectionBusy)return;
+  msgSelectMode=false;chosenMemos.clear();syncMemoSelection();
+}
+function startMemoSelection(id){
+  if(msgSelectionBusy||!S.cur||!S.msgs.length)return;
+  msgSelectMode=true;if(id)chosenMemos.add(id);syncMemoSelection();
+}
+function toggleMemoChoice(id){
+  if(msgSelectionBusy)return;
+  if(chosenMemos.has(id))chosenMemos.delete(id);else chosenMemos.add(id);
+  syncMemoSelection();
+}
+$('#btn-select-memos').onclick=()=>msgSelectMode?stopMemoSelection():startMemoSelection();
+$('#msg-select-cancel').onclick=stopMemoSelection;
+$('#msg-select-all').onclick=()=>{
+  const all=S.msgs.map(m=>m.id);
+  if(all.every(id=>chosenMemos.has(id)))chosenMemos.clear();else for(const id of all)chosenMemos.add(id);
+  syncMemoSelection();
+};
+$('#msg-select-copy').onclick=()=>{
+  const text=sortedMemoView(S.msgs).filter(m=>chosenMemos.has(m.id)&&m.text?.trim()).map(m=>m.text).join('\n\n');
+  if(text)void copyText(text);
+};
+$('#msg-select-delete').onclick=async()=>{
+  if(msgSelectionBusy)return;
+  const room=curRoom(),ids=[...chosenMemos];
+  if(!room||!ids.length)return;
+  if(!await ask({title:`메모 ${ids.length}개를 삭제할까요?`,body:'선택한 메모만 휴지통에 보관하며, 30일 안에 복구할 수 있어요.',ok:`${ids.length}개 삭제`,danger:true})||S.cur!==room.id)return;
+  msgSelectionBusy=true;syncMemoSelection();
+  let deleted=0;
+  try{
+    await beforeDeletion();
+    const before=await backend.loadAllMsgs(room.id);
+    const byId=new Map(before.map(m=>[m.id,m]));
+    for(const id of ids){
+      const m=byId.get(id);
+      if(!m)continue;
+      try{await archiveAndDeleteMemo(room,m);chosenMemos.delete(id);deleted++;}
+      catch(_){/* Keep failed records selected and available to retry. */}
+    }
+    if(deleted&&ids.includes(before.at(-1)?.id)){
+      const rest=await backend.loadAllMsgs(room.id);
+      await backend.updateRoom(room.id,{last:rest.length?preview(rest.at(-1)):''});
+    }
+  }catch(_){/* Report the number of confirmed deletions below. */}
+  finally{
+    msgSelectionBusy=false;
+    if(S.cur!==room.id||deleted===ids.length)stopMemoSelection();else syncMemoSelection();
+    if(deleted!==ids.length)toast(`${deleted}개 삭제 완료 · 나머지 메모를 확인해 주세요.`,true);
+    else toast(`메모 ${deleted}개를 휴지통으로 옮겼어요.`);
+  }
+};
 function openRoom(id, opts={}){
   if (S.cur && S.cur !== id) S.drafts[S.cur] = S.editing ? '' : input.value;
   persistHostedDrafts();
   if (S.cur !== id){
+    stopMemoSelection();
     S.unsubMsgs?.(); S.unsubMsgs = null;
     S.cur = id; S.msgs = []; S.msgsLoaded = false; memoUserReading = false;
     cancelEdit(); clearPending();
@@ -2391,11 +2506,12 @@ function openRoom(id, opts={}){
   if (isFinePointer() && !opts.q) input.focus({preventScroll:true});
 }
 function closeRoom(){
+  stopMemoSelection();
   S.unsubMsgs?.(); S.unsubMsgs = null; S.cur = null; S.msgs = [];
   app.classList.remove('list-collapsed'); syncListVisibility();
   $('#room').hidden = true; $('#pick-room').hidden = false; app.dataset.view = 'list'; renderList();
 }
-$('#btn-back').addEventListener('click', () => { if (S.cur) S.drafts[S.cur] = S.editing ? '' : input.value; app.dataset.view = 'list'; renderList(); });
+$('#btn-back').addEventListener('click', () => { stopMemoSelection(); if (S.cur) S.drafts[S.cur] = S.editing ? '' : input.value; app.dataset.view = 'list'; renderList(); });
 function renderRoomHeader(){
   const r = curRoom(); if (!r) return;
   $('#room-name').textContent = r.name;$('#room-name').title=r.name;
@@ -2536,8 +2652,8 @@ function renderMsgs(){
   renderRoomHeader();
   const nearBottom = msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < tuning.messageEdge;
   const stick = memoLayoutMode === 'chat' && memoSortMode==='old' && (S.forceBottom || (!memoUserReading && nearBottom));
-  if (!S.msgsLoaded){ msgsEl.innerHTML = ''; return; }
-  if (!S.msgs.length){ msgsEl.innerHTML = `<p class="room-empty">아직 메모가 없어요. 아래에 적어서 나에게 보내 보세요.</p>`; return; }
+  if (!S.msgsLoaded){ msgsEl.innerHTML = ''; syncMemoSelection(); return; }
+  if (!S.msgs.length){ msgsEl.innerHTML = `<p class="room-empty">아직 메모가 없어요. 아래에 적어서 나에게 보내 보세요.</p>`; syncMemoSelection(); return; }
   const q = S.rs.open ? S.rs.q : '';
   const curHit = S.rs.hits[S.rs.idx];
   let html = '', prevDay = null;
@@ -2553,9 +2669,10 @@ function renderMsgs(){
     const bubble = m.text ? `<div class="bubble${imgs.length ? '' : ' lead'}">${renderText(m.text, q)}</div>` : '';
     const conflictButton = m.conflicts?.length ? `<button class="conflict-link" type="button" data-conflicts="${esc(m.id)}" aria-label="이 메모의 이전 내용과 차이 ${m.conflicts.length}건 보기">이전 내용과 차이 ${m.conflicts.length}건 보기</button>` : '';
     const meta = (memoLayoutMode === 'grid' || showTime) ? `<div class="meta">${m.edited ? '<span>수정됨</span>' : ''}<span>${esc(validChrono(m.ts)!==null?fTime.format(new Date(m.ts)):'날짜 없음')}</span></div>` : (m.edited ? `<div class="meta"><span>수정됨</span></div>` : '');
-    html += `<div class="row${first ? ' first gap' : ''}${curHit === m.id ? ' cur' : ''}" data-id="${esc(m.id)}"${memoLayoutMode === 'grid' ? ' tabindex="0" role="button" aria-label="메모 펼쳐 보기"' : ''}>${meta}<div class="content">${pics}${bubble}${conflictButton}${memoCommentsHtml(m)}</div></div>`;
+    html += `<div class="row${first ? ' first gap' : ''}${curHit === m.id ? ' cur' : ''}" data-id="${esc(m.id)}"${memoLayoutMode === 'grid' ? ' tabindex="0" role="button" aria-label="메모 펼쳐 보기"' : ''}><button class="memo-select-check" type="button" aria-label="이 메모 선택" aria-pressed="false"></button>${meta}<div class="content">${pics}${bubble}${conflictButton}${memoCommentsHtml(m)}</div></div>`;
   });
   msgsEl.innerHTML = html;
+  syncMemoSelection();
   if (S.rs.open && curHit) scrollToMsg(curHit, false);
   else if (stick) msgsEl.scrollTop = msgsEl.scrollHeight;
   else if(memoSortMode!=='old'&&S.forceBottom)msgsEl.scrollTop=0;
@@ -2572,6 +2689,11 @@ msgsEl.addEventListener('load', e => {
   if (e.target.tagName === 'IMG' && !S.rs.open && msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < tuning.imageEdge) msgsEl.scrollTop = msgsEl.scrollHeight;
 }, true);
 msgsEl.addEventListener('click', e => {
+  if (msgSelectMode){
+    const row=e.target.closest('.row[data-id]');
+    if(row){e.preventDefault();if(!suppressClick||e.target.closest('.memo-select-check'))toggleMemoChoice(row.dataset.id);}
+    return;
+  }
   if (suppressClick){ e.preventDefault(); return; }
   const commentMenuButton=e.target.closest('[data-comment-menu]');if(commentMenuButton){e.stopPropagation();memoCommentMenu(commentMenuButton.dataset.memoId,commentMenuButton.dataset.commentMenu);return;}
   const addComment=e.target.closest('[data-add-comment]');if(addComment){e.stopPropagation();addMemoComment(addComment.dataset.addComment);return;}
@@ -2580,8 +2702,8 @@ msgsEl.addEventListener('click', e => {
   const card = memoLayoutMode === 'grid' && e.target.closest('.row[data-id]');
   if (card && !e.target.closest('a,button,summary,details')) {const id=card.dataset.id; memoLayoutMode='chat';syncMemoLayout();renderMsgs();requestAnimationFrame(()=>scrollToMsg(id,true));}
 });
-bindLongPress(msgsEl, '.memo-comment', el => memoCommentMenu(el.closest('.memo-comments')?.dataset.commentId,el.dataset.commentItem));
-bindLongPress(msgsEl, '.row', el => msgMenu(el.dataset.id), '.memo-comments');
+bindLongPress(msgsEl, '.memo-comment', el => {if(!msgSelectMode)memoCommentMenu(el.closest('.memo-comments')?.dataset.commentId,el.dataset.commentItem);});
+bindLongPress(msgsEl, '.row', el => {if(!msgSelectMode)msgMenu(el.dataset.id);}, '.memo-comments, .memo-select-check');
 msgsEl.addEventListener('keydown',e=>{if(memoLayoutMode==='grid' && (e.key==='Enter'||e.key===' ') && e.target.matches('.row[data-id]')){e.preventDefault();e.target.click();}});
 function scrollToMsg(id, flash){
   const el = msgsEl.querySelector(`.row[data-id="${CSS.escape(id)}"]`); if (!el) return;
@@ -2597,6 +2719,7 @@ function focusMessage(){
 function msgMenu(id){
   const m = S.msgs.find(x => x.id === id); if (!m) return;
   const items = [];
+  items.push({icon:'copy',label:'메모 여러 개 선택',run:()=>startMemoSelection(m.id)});
   items.push({icon:'edit', label:'댓글 달기', run: () => addMemoComment(m.id)});
   if (m.text) items.push({icon:'copy', label:'복사', run: () => copyText(m.text)});
   if (m.text) items.push({icon:'copy',label:'문장 선택 · 각각 또는 여러 문장 복사',run:()=>selectMemoSentences(m)});
@@ -2644,17 +2767,21 @@ async function copyText(t){
     ta.remove(); toast(ok ? '복사했어요.' : '복사가 막혀 있어요. 메시지를 수정 화면에서 열어 직접 복사해 주세요.');
   }
 }
+async function archiveAndDeleteMemo(room,m){
+  const rid=room.id;
+  const record={id:newId(),kind:'memo',label:preview(m)||'사진 메모',deletedAt:Date.now(),payload:{roomId:rid,roomName:room.name||'',memo:(await portableMessages([m]))[0]}};
+  await vaultPut('trash',record);
+  try{await backend.deleteMsg(rid,m.id);}
+  catch(error){await vaultDelete('trash',record.id).catch(()=>{});throw error;}
+  if(S.cur===rid&&S.editing?.id===m.id)cancelEdit();
+}
 async function deleteMsg(m){
   if (!await ask({title:'이 메모를 삭제할까요?', body:'휴지통에 30일간 보관하며, 그동안 복구할 수 있어요.', ok:'삭제', danger:true})) return;
   const rid = S.cur;
   const wasLast = S.msgs[S.msgs.length-1]?.id === m.id;
   try {
     await beforeDeletion();
-    const record={id:newId(),kind:'memo',label:preview(m)||'사진 메모',deletedAt:Date.now(),payload:{roomId:rid,roomName:curRoom()?.name||'',memo:(await portableMessages([m]))[0]}};
-    await vaultPut('trash',record);
-    try{await backend.deleteMsg(rid,m.id);}
-    catch(error){await vaultDelete('trash',record.id).catch(()=>{});throw error;}
-    if (S.editing?.id === m.id) cancelEdit();
+    await archiveAndDeleteMemo(curRoom(),m);
     if (wasLast){
       const rest = S.msgs.filter(x => x.id !== m.id); const nl = rest[rest.length-1];
       backend.updateRoom(rid, {last: nl ? preview(nl) : ''}).catch(() => {});
@@ -3564,10 +3691,9 @@ $('#btn-new').addEventListener('click', createRoom);
 $('#btn-new-folder').addEventListener('click', () => newFolder());
 $('#btn-trash-shortcut').addEventListener('click',showVaultTrash);
 
-/* On-screen update choice for installed standalone Android/Windows apps.
-   The OS installer is launched only by an explicit user click; no silent upgrades. */
+/* Standalone update checks leave Obsidian and Windows on separate release paths. */
 const APP_RELEASE_API='https://api.github.com/repos/hoistes00-ctrl/memotalk/releases?per_page=25';
-const nativeAppVersion=window.MemoTalkNative?.version;
+const nativeAppVersion=window.AndroidMemoTalk?.updateVersion?.()||window.MemoTalkNative?.version;
 const installedAppVersion=/^[0-9]+\.[0-9]+\.[0-9]+$/.test(nativeAppVersion||'')?nativeAppVersion:(document.title.match(/(\d+\.\d+\.\d+)/)||[])[1]||'0.0.0';
 if(nativeAppVersion===installedAppVersion)document.title='모두톡 '+installedAppVersion;
 function releaseVersion(value){
@@ -3595,6 +3721,67 @@ function selectAppRelease(releases,current,platform){
   matches.sort((a,b)=>isNewerRelease(a.version,b.version)?-1:isNewerRelease(b.version,a.version)?1:0);
   return matches[0]||null;
 }
+let androidUpdateCheck=null,androidUpdateRetryAfter=0;
+function androidAutoDownload(){
+  try{return localStorage.getItem('memotalk.androidUpdate.autoDownload')!=='off';}catch(_){return true;}
+}
+function showAndroidUpdateSettings(){
+  const sheet=openScrim('<h2>Android 업데이트</h2><p>설치된 버전: '+esc(installedAppVersion)+'</p>'+
+    '<p>앱을 열 때 새 버전을 확인해요. 다운로드는 Wi‑Fi 등 데이터 요금이 부과되지 않는 네트워크에서만 자동으로 진행해요. 실제 설치는 Android에서 확인해 주세요.</p>'+
+    '<label><input type="checkbox" id="android-auto-download"> 새 버전 자동 다운로드</label>'+
+    '<div class="btns"><button class="ok" type="button">닫기</button></div>');
+  const toggle=sheet.querySelector('#android-auto-download');toggle.checked=androidAutoDownload();
+  toggle.addEventListener('change',()=>{try{localStorage.setItem('memotalk.androidUpdate.autoDownload',toggle.checked?'on':'off');}catch(_){}});
+  sheet.querySelector('.ok').addEventListener('click',closeSheet);
+}
+async function checkAndroidUpdates(manual){
+  const bridge=window.ModutalkAndroidUpdates;
+  if(!bridge||(!manual&&Date.now()<androidUpdateRetryAfter))return;
+  if(androidUpdateCheck){if(manual)toast('Android 새 버전을 확인 중이에요.');return;}
+  try {
+    if(manual)toast('Android 새 버전 확인 중…');
+    androidUpdateCheck=bridge.request('check',{autoDownload:androidAutoDownload()});
+    const result=await androidUpdateCheck;
+    const installed=releaseVersion(result?.installed),remote=releaseVersion(result?.version);
+    if(!installed||!remote)throw new Error('invalid_release');
+    const hasNew=isNewerRelease(result.version,result.installed);
+    if(!hasNew){
+      try{localStorage.setItem('memotalk.update.checkedAt',String(Date.now()));}catch(_){}
+      if(manual)toast('Android '+result.installed+' · 최신 공개판 '+result.version+(result.installed===result.version?' · 최신 버전이에요.':' · 설치 버전이 더 높아요.'));
+      return;
+    }
+    if(!manual&&(sheetOpen||viewerEl||document.hidden)){
+      androidUpdateRetryAfter=Date.now()+60000;return;
+    }
+    try{
+      localStorage.setItem('memotalk.update.checkedAt',String(Date.now()));
+      if(!manual&&localStorage.getItem('memotalk.update.dismissed')===result.tag)return;
+    }catch(_){}
+    const sheet=openScrim('<h2>Android 모두톡 '+esc(result.version)+'</h2><p>현재 '+esc(result.installed)+' → 새 버전 '+esc(result.version)+
+      '. 기존 메모와 동기화 폴더를 유지하는 업데이트예요.</p>'+
+      (result.ready?'<p>다운로드와 서명 확인이 끝났어요.</p>':result.downloadError?'<p>자동 다운로드를 완료하지 못했어요. 아래 버튼으로 다시 시도할 수 있어요.</p>':'')+
+      '<div class="btns"><button type="button" class="ghost" id="android-update-later">나중에</button>'+
+      '<button type="button" class="ok" id="android-update-install">'+(result.ready?'설치 확인':'다운로드 후 설치 확인')+'</button></div>');
+    sheet.querySelector('#android-update-later').addEventListener('click',()=>{
+      try{localStorage.setItem('memotalk.update.dismissed',result.tag);}catch(_){}closeSheet();
+    });
+    const button=sheet.querySelector('#android-update-install');
+    button.addEventListener('click',async()=>{
+      button.disabled=true;
+      try {
+        if(document.hidden||S.editing||S.sending||input.value||S.pending.length||Object.values(S.drafts).some(Boolean)){
+          toast('작성 중인 메모를 먼저 저장해 주세요.');return;
+        }
+        const state=await bridge.request('install',{version:result.version});
+        if(state?.permissionNeeded)toast('Android 설정에서 이 앱의 설치를 허용한 뒤, 돌아와 버튼을 다시 눌러 주세요.',true);
+        else if(state?.installerOpened)closeSheet();
+        else toast('설치 화면을 열지 못했어요.');
+      } catch(_){toast('업데이트 파일을 확인하지 못했어요. 기존 앱과 메모는 그대로예요.');}
+      finally{button.disabled=false;}
+    });
+  }catch(_){androidUpdateRetryAfter=Date.now()+15*60000;if(manual)toast('Android '+installedAppVersion+' · 최신 버전을 확인하지 못했어요. 네트워크를 확인해 주세요.');}
+  finally{androidUpdateCheck=null;}
+}
 async function checkAppUpdates({manual=false}={}){
   if(window.MemoTalkHostCapabilities){
     if(manual)toast('Obsidian 연동 화면 상단의 업데이트 버튼을 눌러 주세요.');
@@ -3602,6 +3789,7 @@ async function checkAppUpdates({manual=false}={}){
   }
   let last=0;try{last=Number(localStorage.getItem('memotalk.update.checkedAt')||0)||0;}catch(_){}
   if(!manual&&Date.now()-last<tuning.appUpdateInterval)return;
+  if(window.ModutalkAndroidUpdates)return checkAndroidUpdates(manual);
   try{
     const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),APP_UPDATE_NETWORK_TIMEOUT_MS);
     let response;
@@ -3636,6 +3824,7 @@ async function checkAppUpdates({manual=false}={}){
 $('#btn-more').addEventListener('click', () => {
   menu('모두톡', [
     {icon:'save',label:'버전 확인 · 업그레이드',run:()=>checkAppUpdates({manual:true})},
+    ...(window.ModutalkAndroidUpdates?[{icon:'setting',label:'설치 버전 '+installedAppVersion+' · 자동 다운로드 설정',run:showAndroidUpdateSettings}]:[]),
     {icon:'folder',label:'새 폴더 만들기',run:()=>newFolder()},
     {icon:'folder',label:'실제 Markdown 저장 폴더',run:showFileFolderMenu},
     {icon:'save',label:'Markdown 묶음 내보내기',run:exportTransfer},
@@ -4109,6 +4298,10 @@ setInterval(()=>{if(backend?.mode==='local')scheduleVaultAutoBackup();},30*60*10
 boot();
 function scheduleAppUpdatePrompt(){clearTimeout(appUpdateStartupTimer);appUpdateStartupTimer=setTimeout(()=>{appUpdateStartupTimer=null;void checkAppUpdates({manual:false});},tuning.updatePromptDelay);}
 scheduleAppUpdatePrompt();
+if(window.ModutalkAndroidUpdates){
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)scheduleAppUpdatePrompt();});
+  setInterval(()=>{if(!document.hidden)void checkAppUpdates({manual:false});},60000);
+}
 })();
 </script>
 

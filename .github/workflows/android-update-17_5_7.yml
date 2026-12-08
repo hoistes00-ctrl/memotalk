@@ -1,0 +1,134 @@
+name: Build and verify Modutalk Android 17.5.7
+
+on:
+  push:
+    branches: ['release/android-in-app-update-17_5_7']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: modutalk-android-17-5-7
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'hoistes00-ctrl/memotalk' && github.ref == 'refs/heads/release/android-in-app-update-17_5_7'
+    runs-on: ubuntu-24.04
+    outputs:
+      matching: ${{ steps.package.outputs.matching }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Check Android version picker and shared UI
+        run: |
+          python3 scripts/sync-app-info.py --check
+          python3 scripts/build-obsidian-view.py --check
+          node tests/check-ui.mjs
+          node --test tests/*.test.cjs
+      - name: Exercise multi-selection with phone and tablet touch layouts
+        run: |
+          python3 -m pip install playwright
+          python3 -m playwright install --with-deps chromium
+          python3 tests/mobile-multi-select.py
+      - name: Load existing owner signing identity, if configured
+        env:
+          KEYSTORE_B64: ${{ secrets.MEMOTALK_ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PW: ${{ secrets.MEMOTALK_ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.MEMOTALK_ANDROID_KEY_ALIAS }}
+          KEY_PW: ${{ secrets.MEMOTALK_ANDROID_KEY_PASSWORD }}
+        run: python3 .github/scripts/setup-peer-preview-signing.py
+      - name: Build and compare package identity with the public 17.5.0 APK
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+          old=release-assets/modutalk/Modutalk-Android-17.5.0.apk
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          echo "9a60ad63262456bd14472db62fce11082b78d512f2f1bae52efbbca165c29ea9  $old" | sha256sum -c -
+          mkdir -p android-stage
+          if [ "$MEMOTALK_PREVIEW_SIGNING" = owner ]; then
+            gradle -p android --no-daemon testSharingPreviewUnitTest assembleSharingPreview
+            apk=android/app/build/outputs/apk/sharingPreview/app-sharingPreview.apk
+            cert=$("$signer" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+            if [ "$cert" = '2ac9518dd20995d5caf191522e81e5f18048ab3c956b196f825bf6020bea6b1a' ]; then
+              "$aapt" dump badging "$apk" > /tmp/modutalk-apk-badging
+              grep -E "package: name='kr.memotalk.app.sharingpreview5.syncfix' versionCode='32' versionName='17.5.7'" /tmp/modutalk-apk-badging
+              python tests/check-android-package.py "$apk"
+              cp "$apk" android-stage/Modutalk-Android-17.5.7.apk
+              echo 'matching=true' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo '::warning::The configured key does not match the already installed 17.5.0 APK.'
+          else
+            echo '::warning::The established Android signing key is unavailable. Stable release is blocked.'
+          fi
+          gradle -p android --no-daemon testDebugUnitTest assembleDebug
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          "$signer" verify "$apk"
+          "$aapt" dump badging "$apk" >/tmp/modutalk-apk-badging
+          grep -F "name='kr.memotalk.app.test'" /tmp/modutalk-apk-badging
+          cp "$apk" android-stage/Modutalk-Android-17.5.7-isolated-test.apk
+          echo 'matching=false' >> "$GITHUB_OUTPUT"
+      - name: Enable disposable emulator access
+        if: steps.package.outputs.matching == 'true'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify 17.5.0 can be upgraded without uninstalling
+        if: steps.package.outputs.matching == 'true'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash tests/verify-android-in-place-upgrade.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Modutalk-Android-17.5.7
+          if-no-files-found: error
+          path: android-stage/*.apk
+
+  publish:
+    needs: verify
+    if: needs.verify.outputs.matching == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Modutalk-Android-17.5.7
+      - name: Publish the verified Android APK, without replacing desktop or plugin releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=modutalk-v17.5.7
+          sha256sum Modutalk-Android-17.5.7.apk > SHA256SUMS-Android.txt
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo '17.5.7 already exists. Existing assets will not be modified.'
+            exit 1
+          fi
+          gh release create "$tag" Modutalk-Android-17.5.7.apk SHA256SUMS-Android.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+            --title '모두톡 Android 17.5.7 · 휴대폰·태블릿' \
+            --notes 'Android 전용 버전 확인 및 Wi-Fi 자동 다운로드. 설치는 Android의 확인 화면에서 진행합니다. Windows와 Obsidian 플러그인은 이 배포에 포함되지 않습니다.'

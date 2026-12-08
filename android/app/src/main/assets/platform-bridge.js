@@ -28,6 +28,17 @@
     if (response.error) p.reject(typeof response.error==='object' ? Object.assign(new Error(response.error.message),response.error) : new Error(response.error));
     else p.resolve(response.result);
   };
+  if(typeof window.AndroidMemoTalk?.requestUpdate==='function')window.ModutalkAndroidUpdates={
+    request(command,args={}){
+      return new Promise((resolve,reject)=>{
+        const id=++sequence;
+        const timer=setTimeout(()=>{pending.delete(id);reject(new Error('update_timeout'));},120000);
+        pending.set(id,{resolve:value=>{clearTimeout(timer);resolve(value);},reject:error=>{clearTimeout(timer);reject(error);}});
+        try{window.AndroidMemoTalk.requestUpdate(JSON.stringify({id,command,args,session:clientSession}));}
+        catch(error){pending.delete(id);clearTimeout(timer);reject(error);}
+      });
+    }
+  };
   const inFlight=new Map();
   let operationSequence=0;
   const ask = async (command, args = {}) => {

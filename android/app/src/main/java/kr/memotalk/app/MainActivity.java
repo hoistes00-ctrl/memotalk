@@ -80,6 +80,7 @@ public class MainActivity extends Activity {
         if(current!=null)try{lastNativeResult=current.json().put("completedAt",java.time.Instant.now().toString()).toString();}catch(JSONException ignored){}
         nativeProgress=null;
     }
+    private final ExecutorService updateIo=Executors.newSingleThreadExecutor();
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private SharedPreferences prefs;
     private volatile Uri rootTree;
@@ -196,11 +197,12 @@ public class MainActivity extends Activity {
                     try { startActivity(new Intent(Intent.ACTION_VIEW, url)); } catch (Exception ignored) {}
                     return true;
                 }
-                return false;
+                return true; // Never expose the native bridge to an external subframe.
             }
         });
         web.loadUrl("https://appassets.androidplatform.net/index.html");
     }
+
 
     final class NativeBridge {
         // Does not enter the I/O queue: a stalled provider call must stay observable.
@@ -209,6 +211,43 @@ public class MainActivity extends Activity {
                 return new JSONObject().put("activeOperation",current==null?JSONObject.NULL:current.json())
                     .put("lastCompletedOperation",last==null?JSONObject.NULL:new JSONObject(last)).toString();
             }catch(JSONException ignored){return "{}";}
+        }
+        @JavascriptInterface public String updateVersion(){
+            return new AndroidUpdates(MainActivity.this).version();
+        }
+        @JavascriptInterface public void requestUpdate(String payload){
+            updateIo.execute(()->{
+                int id=-1;String session="";
+                try{
+                    JSONObject req=new JSONObject(payload);id=req.getInt("id");session=req.optString("session","");
+                    String command=req.getString("command");JSONObject args=req.optJSONObject("args");
+                    AndroidUpdates updater=new AndroidUpdates(MainActivity.this);
+                    if("check".equals(command)){
+                        respond(id,updater.check(args!=null&&args.optBoolean("autoDownload")),null,session);
+                        return;
+                    }
+                    if(!"install".equals(command)||args==null)throw new Exception("unknown_update_command");
+                    updater.prepare(args.optString("version"));
+                    final int callback=id;final String updateSession=session;
+                    runOnUiThread(()->{
+                        if(isFinishing()||web==null||!web.isShown()||!hasWindowFocus()){
+                            respond(callback,null,"update_not_visible",updateSession);return;
+                        }
+                        try{
+                            if(!getPackageManager().canRequestPackageInstalls()){
+                                startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:"+getPackageName())));
+                                respond(callback,new JSONObject().put("permissionNeeded",true),null,updateSession);return;
+                            }
+                            Uri apk=Uri.parse("content://"+getPackageName()+".updates/"+AndroidUpdates.APK);
+                            Intent installer=new Intent(Intent.ACTION_VIEW).setDataAndType(apk,"application/vnd.android.package-archive")
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            startActivity(installer);
+                            respond(callback,new JSONObject().put("installerOpened",true),null,updateSession);
+                        }catch(Exception e){respond(callback,null,"installer_unavailable",updateSession);}
+                    });
+                }catch(Exception e){respond(id,null,String.valueOf(e.getMessage()),session);}
+            });
         }
         @JavascriptInterface public void postMessage(String payload) {
             io.execute(() -> {
@@ -566,6 +605,6 @@ public class MainActivity extends Activity {
     }
     @Override protected void onDestroy() {
         if(web!=null) {web.destroy();web=null;}
-        io.shutdown(); super.onDestroy();
+        updateIo.shutdownNow(); io.shutdown(); super.onDestroy();
     }
 }
