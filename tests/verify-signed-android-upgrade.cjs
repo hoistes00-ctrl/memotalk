@@ -131,12 +131,11 @@ function findMemoExpression() {
   await inWebView(async evaluate => {
     const nextMemo = await until(() => evaluate(findMemoExpression()));
     assert.deepEqual(nextMemo, oldMemo);
-    const shown = await evaluate(`(() => {
-      const button = document.querySelector('.room[data-id=${JSON.stringify(oldMemo.roomId)}]');
-      button?.click();
-      return Boolean(button && document.querySelector('#room-select-copy') && document.querySelector('#msg-select-copy'));
-    })()`);
-    assert.ok(shown, 'Retained room and both 17.5.7 bulk-copy actions must exist');
+    assert.ok(await evaluate(`Boolean(document.querySelector('#room-select-copy') && document.querySelector('#msg-select-copy'))`),
+      'Both 17.5.7 bulk-copy actions must exist');
+    const roomButton = JSON.stringify(`.room[data-id="${oldMemo.roomId}"]`);
+    await until(() => evaluate(`Boolean(document.querySelector(${roomButton})?.getClientRects().length)`));
+    await evaluate(`document.querySelector(${roomButton}).click(); true`);
     await until(() => evaluate(`document.querySelector('#msgs')?.textContent.includes(${JSON.stringify(memoText)})`));
   });
   console.log('ANDROID UPGRADE PASS: existing 17.5.0 updated to 17.5.7 without uninstall, same UID and install time, existing memo preserved and displayed, shared bulk-copy actions present.');
