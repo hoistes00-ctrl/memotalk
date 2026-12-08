@@ -46,7 +46,7 @@ def run():
           expect(page.locator('#msg-selected-count')).to_have_text('2개 선택')
           page.locator('#msg-select-copy').tap()
           text=page.evaluate('navigator.clipboard.readText()')
-          assert text=='first memo\n\nsecond memo',text
+          assert text.replace('\r\n','\n')=='first memo\n\nsecond memo',repr(text)
           page.locator('#msg-select-delete').tap()
           page.get_by_role('button',name='2개 삭제',exact=True).tap()
           expect(page.locator('.row[data-id=m1],.row[data-id=m2]')).to_have_count(0)
