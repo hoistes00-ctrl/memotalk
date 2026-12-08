@@ -12,6 +12,53 @@ ROOT=Path(__file__).resolve().parents[1]
 DATA={'seeded':True,'rooms':{i:{'id':i,'name':i,'createdAt':n} for n,i in enumerate(['Alpha','Beta','Gamma'],1)},
       'msgs':{'Alpha':[{'id':f'm{n}','ts':n,'text':v} for n,v in enumerate(['first memo','second memo','keep memo'],1)],
               'Beta':[{'id':'b1','ts':1,'text':'beta memo'}]}}
+
+def open_test_page(page, url):
+    source=(ROOT/'shared/index.html').read_text(encoding='utf-8')
+    # Report synthetic progress and a repeated view render through the real UI functions.
+    marker='boot();\nfunction scheduleAppUpdatePrompt'
+    assert source.count(marker)==1
+    source=source.replace(marker,'window.testUi={status:fileMirrorStatus,repeatMemoRender:renderMsgs};\n'+marker)
+    page.route(url,lambda route:route.fulfill(status=200,content_type='text/html; charset=utf-8',body=source))
+    page.goto(url)
+
+def test_status(page):
+    layout=lambda:page.locator('#file-sync-bar').evaluate('(bar)=>[bar.offsetHeight,document.querySelector("#list").getBoundingClientRect().top]')
+    before=layout()
+    toggle=page.locator('#file-sync-toggle')
+    detail=page.locator('#file-sync-detail')
+    for message in ['보내는 중 1 / 15','공유 기록 '+('상세 상태 ' * 90),'보낸 지점 15 / 15']:
+        page.evaluate('message=>testUi.status("pending",message,"updating")',message)
+        expect(page.locator('#file-sync-state')).to_have_text('업데이트 중')
+        assert layout()==before
+    expect(detail).to_be_hidden()
+    toggle.tap()
+    expect(toggle).to_have_attribute('aria-expanded','true')
+    expect(detail).to_be_visible()
+    latest='다음 단계 '+('자세한 경로 ' * 100)
+    page.evaluate('message=>testUi.status("pending",message,"updating")',latest)
+    assert page.locator('#file-sync-message').text_content()==latest
+    assert layout()==before
+    page.keyboard.press('Escape')
+    expect(detail).to_be_hidden()
+    expect(toggle).to_have_attribute('aria-expanded','false')
+    toggle.tap()
+    page.locator('header').first.tap()
+    expect(detail).to_be_hidden()
+
+def choose_during_refresh(page, context):
+    bubble=page.locator('.row[data-id=m2] .bubble')
+    bubble.scroll_into_view_if_needed()
+    point=bubble.bounding_box()
+    touch=context.new_cdp_session(page)
+    touch.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[{'x':point['x']+point['width']/2,'y':point['y']+point['height']/2}]})
+    page.evaluate('testUi.repeatMemoRender()')
+    # The fixture uses the existing hold control's 100 ms minimum.
+    # A slow 160 ms tap must still select while the editor remains in selection mode.
+    page.wait_for_timeout(160)
+    touch.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
+    touch.detach()
+
 def run():
     server=ThreadingHTTPServer(('127.0.0.1',0),partial(SimpleHTTPRequestHandler,directory=str(ROOT/'shared')))
     Thread(target=server.serve_forever,daemon=True).start()
@@ -23,10 +70,16 @@ def run():
           context.grant_permissions(['clipboard-read','clipboard-write'])
           context.add_init_script(f"""if(!localStorage.getItem('selection-seeded')){{
             localStorage.setItem('memotalk.v1',JSON.stringify({json.dumps(DATA)}));
-            localStorage.setItem('selection-seeded','1');}}""")
+            localStorage.setItem('selection-seeded','1');}}
+            localStorage.setItem('memotalk.v7.controls.hold','100');
+            window.AndroidMemoTalk={{postMessage(raw){{
+              const {{id,session}}=JSON.parse(raw);
+              queueMicrotask(()=>window.__memoNativeResolve({{id,session,result:{{connected:false}}}}));
+            }}}};""")
           page=context.new_page();errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
           page.route('https://api.github.com/**',lambda route:route.fulfill(status=200,content_type='application/json',body='[]'))
-          page.goto(f'http://127.0.0.1:{server.server_port}/')
+          open_test_page(page, f'http://127.0.0.1:{server.server_port}/')
+          test_status(page)
           page.locator('#btn-select-items').tap()
           page.locator('.room[data-id=Alpha]').tap()
           page.locator('.room[data-id=Beta]').tap()
@@ -42,8 +95,10 @@ def run():
           page.locator('.room[data-id=Alpha]').tap()
           page.locator('#btn-select-memos').tap()
           page.locator('.row[data-id=m1] .memo-select-check').tap()
-          page.locator('.row[data-id=m2] .bubble').tap()
+          choose_during_refresh(page, context)
           expect(page.locator('#msg-selected-count')).to_have_text('2개 선택')
+          expect(page.locator('.row[data-id=m1] .memo-select-check')).to_have_attribute('aria-pressed','true')
+          expect(page.locator('.row[data-id=m2] .memo-select-check')).to_have_attribute('aria-pressed','true')
           page.locator('#msg-select-copy').tap()
           text=page.evaluate('navigator.clipboard.readText()')
           assert text.replace('\r\n','\n')=='first memo\n\nsecond memo',repr(text)
@@ -67,7 +122,7 @@ def run():
           assert not errors,errors
           context.close()
         browser.close()
-      print('TOUCH PASS: phone and tablet selected two rooms and two messages, copied both, protected cancelled room deletion, and archived only selected messages.')
+      print('TOUCH PASS: stable status with live dropdown, slow memo taps during refresh, multi-copy and selective trash on phone and tablet.')
     finally:
       server.shutdown()
 if __name__=='__main__':run()

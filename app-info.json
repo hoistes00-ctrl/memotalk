@@ -1,10 +1,10 @@
 {
   "displayName": "모두톡",
   "version": "17.5.0",
-  "androidVersionCode": 32,
+  "androidVersionCode": 33,
   "androidApplicationId": "kr.memotalk.app.sharingpreview5.syncfix",
   "windowsAppId": "kr.memotalk.desktop",
   "windowsProfile": "memotalk-desktop",
-  "windowsVersion": "17.5.7",
-  "androidVersion": "17.5.7"
+  "windowsVersion": "17.5.8",
+  "androidVersion": "17.5.8"
 }

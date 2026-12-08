@@ -52,13 +52,13 @@
     const client={active:false,busy:false,root:null,groupId:null,replica:null,timer:null,last:null};
     function progress(value){
       client.progress={...value,at:value.at||new Date().toISOString()};
-      if(value.stage==='publish-operation')reportStatus('pending',folderLabel(client.root)+' · 변경 기록 보내는 중 '+value.completed+' / '+value.total+' · 이번에는 '+value.batchTotal+'개까지 보낸 뒤 받은 기록을 확인합니다');
-      else if(value.stage==='save-published-checkpoint')reportStatus('pending',folderLabel(client.root)+' · 보낸 지점 저장 · 남은 기록 '+value.remaining+'개');
-      else if(value.stage==='read-operation')reportStatus('pending',folderLabel(client.root)+' · 공유 기록 확인 중 '+value.examined+' / '+value.total+' · 전체 확인 후 메모에 반영합니다');
-      else if(value.stage==='save-received-checkpoint')reportStatus('pending',folderLabel(client.root)+' · 읽은 공유 기록 중간 저장 · 다음 실행에서 이어 읽습니다');
+      if(value.stage==='publish-operation')reportStatus('pending',folderLabel(client.root)+' · 변경 기록 보내는 중 '+value.completed+' / '+value.total+' · 이번에는 '+value.batchTotal+'개까지 보낸 뒤 받은 기록을 확인합니다','updating');
+      else if(value.stage==='save-published-checkpoint'&&(value.completed||value.remaining))reportStatus('pending',folderLabel(client.root)+' · 보낸 지점 저장 · 남은 기록 '+value.remaining+'개','updating');
+      else if(value.stage==='read-operation')reportStatus('pending',folderLabel(client.root)+' · 공유 기록 확인 중 '+value.examined+' / '+value.total+' · 전체 확인 후 메모에 반영합니다','updating');
+      else if(value.stage==='save-received-checkpoint')reportStatus('pending',folderLabel(client.root)+' · 읽은 공유 기록 중간 저장 · 다음 실행에서 이어 읽습니다','updating');
     }
-    function reportStatus(state,message){
-      client.status={state,message,at:new Date().toISOString()};options.status(state,message);
+    function reportStatus(state,message,phase){
+      client.status={state,message,at:new Date().toISOString()};options.status(state,message,phase);
     }
     const getBackend=()=>{
       const backend=options.backend();
@@ -202,7 +202,7 @@
           if(!result.pending&&!result.outgoingPending){try{await updateCurrentReadable();}catch(e){client.readableFile={error:e.code||e.message};}}
           const waiting=result.pending+(result.blocked?.length||0)+(result.outgoingPending||0);
           const foreign=Object.values(result.foreignGroups||{}).reduce((sum,count)=>sum+count,0);
-          reportStatus(waiting?'pending':'saved',`${folderLabel(root)} · 양방향 주기 처리 · 이력 ${result.revisions||0}개 · 충돌 ${result.conflicts}건${result.mergedRooms?' · 중복 방 통합 '+result.mergedRooms+'개':''}${result.pending+(result.blocked?.length||0)?' · 수신 미완료 '+(result.pending+(result.blocked?.length||0))+'건':''}${result.outgoingPending?' · 보내기 대기 '+result.outgoingPending+'개':''}${foreign?' · 다른 그룹 원본 보존 '+foreign+'개 (자동 병합 안 함)':''} · 원격 전송 상태는 Obsidian 확인`);
+          reportStatus(waiting?'pending':'saved',`${folderLabel(root)} · 양방향 주기 처리 · 이력 ${result.revisions||0}개 · 충돌 ${result.conflicts}건${result.mergedRooms?' · 중복 방 통합 '+result.mergedRooms+'개':''}${result.pending+(result.blocked?.length||0)?' · 수신 미완료 '+(result.pending+(result.blocked?.length||0))+'건':''}${result.outgoingPending?' · 보내기 대기 '+result.outgoingPending+'개':''}${foreign?' · 다른 그룹 원본 보존 '+foreign+'개 (자동 병합 안 함)':''} · 원격 전송 상태는 Obsidian 확인`,waiting?'waiting':undefined);
         }finally{progress({stage:'release-folder-lease'});await window.MemoTalkFS?.endMirror?.(root);}
       };
       try{
@@ -214,7 +214,7 @@
         client.currentError=client.lastError;
         try{localStorage.setItem('memotalk.fileMirror.lastError',JSON.stringify(client.lastError));}catch(_){}
         const pending=['peer_edit_in_progress','peer_attachment_pending','peer_stale','peer_busy','EBUSY'].includes(client.lastError.code);
-        reportStatus(pending?'pending':'error',`공유 ${pending?'대기':'중단'} · ${client.lastError.code} · ${client.lastError.relativePath}`);
+        reportStatus(pending?'pending':'error',`공유 ${pending?'대기':'중단'} · ${client.lastError.code} · ${client.lastError.relativePath}`,pending?'waiting':undefined);
       }finally{client.busy=false;progress({stage:client.currentError?'cycle-error':'cycle-idle'});schedule(settings.poll);}
     }
     async function activate(root,group){

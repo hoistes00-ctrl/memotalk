@@ -307,9 +307,14 @@ body{position:relative;margin:0}
 
 
 /* Local Markdown folder mirroring (desktop-capable browsers). */
-.file-sync-bar{display:flex;align-items:center;gap:8px;padding:7px 14px;background:var(--surface);border-top:1px solid var(--line);flex-shrink:0;min-width:0}
-.file-sync-bar .file-sync-state{flex:1;min-width:0;font-size:12px;color:var(--ink-2);white-space:normal;overflow-wrap:anywhere}
-.file-sync-bar button{background:var(--surface-2);padding:8px 11px;min-height:38px;border-radius:10px;font-size:13px;font-weight:600;flex-shrink:0}
+.file-sync-bar{position:relative;z-index:3;display:flex;align-items:center;gap:8px;padding:7px 14px;background:var(--surface);border-top:1px solid var(--line);flex-shrink:0;min-width:0}
+.file-sync-bar .file-sync-toggle{display:flex;align-items:center;gap:.5em;min-width:0;flex:1;justify-content:flex-start;text-align:left}
+.file-sync-state{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:1.4;color:var(--ink-2)}
+.file-sync-chevron{flex:none;color:var(--ink-2)}
+.file-sync-toggle[aria-expanded="true"] .file-sync-chevron{transform:rotate(180deg)}
+.file-sync-detail{position:absolute;inset:100% 14px auto;max-height:min(38dvh,14rem);overflow:auto;overscroll-behavior:contain;padding:12px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);overflow-wrap:anywhere;font-size:13px}
+.file-sync-detail p{margin:.35em 0 0;white-space:pre-wrap}
+.file-sync-bar button{background:var(--surface-2);padding:8px 11px;min-height:38px;border-radius:10px;font-size:13px;font-weight:600;flex-shrink:0;white-space:nowrap}
 .file-sync-bar button:disabled{opacity:.5;cursor:progress}
 .file-sync-bar[data-sync="error"] .file-sync-state{color:var(--danger)}
 .file-sync-bar[data-sync="saved"] .file-sync-state{color:var(--ink)}
@@ -335,6 +340,7 @@ body{position:relative;margin:0}
 .msg-select-mode .memo-select-check{display:grid;place-items:center;align-self:center;flex:0 0 34px;width:34px;min-height:34px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
 .msg-select-mode .memo-select-check[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .msg-select-mode .row{justify-content:flex-start;cursor:pointer;gap:4px}
+.msg-select-mode .row{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .msg-select-mode .row.selected .content{outline:2px solid var(--accent);border-radius:10px}
 .msg-select-mode .row .content{flex:1;min-width:0}
 .msg-select-mode .memo-select-check:focus-visible{outline:2px solid var(--ink)}
@@ -460,8 +466,14 @@ body{position:relative;margin:0}
     <p class="move-help" id="move-help">마우스로 끌기 · 휴대폰에서는 ⠿ 아이콘을 잡아 끌기</p>
     <div class="move-result" id="move-result" hidden><span id="move-result-text" role="status"></span><button id="move-undo">되돌리기</button></div>
     <div class="file-sync-bar" id="file-sync-bar" data-sync="off" role="group" aria-label="실제 Markdown 파일 저장">
-      <span class="file-sync-state" id="file-sync-state" role="status" aria-live="polite">파일 폴더 연결 안 됨</span>
+      <button class="file-sync-toggle" id="file-sync-toggle" type="button" aria-expanded="false" aria-controls="file-sync-detail">
+        <span class="file-sync-state" id="file-sync-state" role="status" aria-live="polite">파일 폴더 미연결</span>
+        <span class="file-sync-chevron" aria-hidden="true">▾</span><span class="sr-only"> · 상세 상태</span>
+      </button>
       <button id="btn-file-folder" type="button">파일 저장</button>
+      <div class="file-sync-detail" id="file-sync-detail" role="region" aria-label="공유 상세 상태" tabindex="0" hidden>
+        <strong>공유 상세 상태</strong><p id="file-sync-message">파일 폴더 연결 안 됨</p>
+      </div>
     </div>
     <div class="list" id="list" aria-describedby="move-help"></div>
     <div id="move-live" class="sr-only" role="status" aria-live="polite"></div>
@@ -1456,17 +1468,23 @@ function bindLongPress(container, selector, fn, ignoreSelector=''){
   let timer = null, sx = 0, sy = 0, target = null;
   const clear = () => { clearTimeout(timer); timer = null; };
   container.addEventListener('pointerdown', e => {
-    if (e.button > 0 || (ignoreSelector && e.target.closest(ignoreSelector))) return;
+    if (msgSelectMode || e.button > 0 || (ignoreSelector && e.target.closest(ignoreSelector))) return;
     target = e.target.closest(selector); if (!target) return;
     sx = e.clientX; sy = e.clientY;
-    timer = setTimeout(() => { timer = null; suppressClick = true; setTimeout(() => suppressClick = false, tuning.clickGuard); if (!sheetOpen) fn(target); }, tuning.hold);
+    timer = setTimeout(() => {
+      timer = null;
+      if (msgSelectMode || sheetOpen || !target.isConnected) return;
+      suppressClick = true;
+      setTimeout(() => suppressClick = false, tuning.clickGuard);
+      fn(target);
+    }, tuning.hold);
   });
   container.addEventListener('pointermove', e => { if (timer && Math.hypot(e.clientX - sx, e.clientY - sy) > tuning.slop) clear(); });
   ['pointerup','pointercancel','pointerleave'].forEach(t => container.addEventListener(t, clear));
   container.addEventListener('contextmenu', e => {
     const t = e.target.closest(selector); if (!t) return;
     if (e.target.closest('a') || (ignoreSelector && e.target.closest(ignoreSelector))) return;
-    e.preventDefault(); clear(); if (!sheetOpen) fn(t);
+    e.preventDefault(); clear(); if (!msgSelectMode && !sheetOpen) fn(t);
   });
 }
 
@@ -2647,13 +2665,20 @@ async function deleteMemoComment(memoId,commentId){
     renderMsgs();toast('댓글을 휴지통으로 옮겼어요.');
   }catch(e){toast('댓글을 삭제하지 못했어요. 다시 시도해 주세요.');}
 }
+let renderedMemoMarkup;
+function showMemoMarkup(html){
+  // An unchanged watch result must not replace the element under a touch.
+  if(renderedMemoMarkup===html)return;
+  msgsEl.innerHTML=html;
+  renderedMemoMarkup=html;
+}
 function renderMsgs(){
   if (!S.cur) return;
   renderRoomHeader();
   const nearBottom = msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < tuning.messageEdge;
   const stick = memoLayoutMode === 'chat' && memoSortMode==='old' && (S.forceBottom || (!memoUserReading && nearBottom));
-  if (!S.msgsLoaded){ msgsEl.innerHTML = ''; syncMemoSelection(); return; }
-  if (!S.msgs.length){ msgsEl.innerHTML = `<p class="room-empty">아직 메모가 없어요. 아래에 적어서 나에게 보내 보세요.</p>`; syncMemoSelection(); return; }
+  if (!S.msgsLoaded){ showMemoMarkup(''); syncMemoSelection(); return; }
+  if (!S.msgs.length){ showMemoMarkup(`<p class="room-empty">아직 메모가 없어요. 아래에 적어서 나에게 보내 보세요.</p>`); syncMemoSelection(); return; }
   const q = S.rs.open ? S.rs.q : '';
   const curHit = S.rs.hits[S.rs.idx];
   let html = '', prevDay = null;
@@ -2671,7 +2696,7 @@ function renderMsgs(){
     const meta = (memoLayoutMode === 'grid' || showTime) ? `<div class="meta">${m.edited ? '<span>수정됨</span>' : ''}<span>${esc(validChrono(m.ts)!==null?fTime.format(new Date(m.ts)):'날짜 없음')}</span></div>` : (m.edited ? `<div class="meta"><span>수정됨</span></div>` : '');
     html += `<div class="row${first ? ' first gap' : ''}${curHit === m.id ? ' cur' : ''}" data-id="${esc(m.id)}"${memoLayoutMode === 'grid' ? ' tabindex="0" role="button" aria-label="메모 펼쳐 보기"' : ''}><button class="memo-select-check" type="button" aria-label="이 메모 선택" aria-pressed="false"></button>${meta}<div class="content">${pics}${bubble}${conflictButton}${memoCommentsHtml(m)}</div></div>`;
   });
-  msgsEl.innerHTML = html;
+  showMemoMarkup(html);
   syncMemoSelection();
   if (S.rs.open && curHit) scrollToMsg(curHit, false);
   else if (stick) msgsEl.scrollTop = msgsEl.scrollHeight;
@@ -2691,7 +2716,7 @@ msgsEl.addEventListener('load', e => {
 msgsEl.addEventListener('click', e => {
   if (msgSelectMode){
     const row=e.target.closest('.row[data-id]');
-    if(row){e.preventDefault();if(!suppressClick||e.target.closest('.memo-select-check'))toggleMemoChoice(row.dataset.id);}
+    if(row){e.preventDefault();toggleMemoChoice(row.dataset.id);}
     return;
   }
   if (suppressClick){ e.preventDefault(); return; }
@@ -2702,8 +2727,8 @@ msgsEl.addEventListener('click', e => {
   const card = memoLayoutMode === 'grid' && e.target.closest('.row[data-id]');
   if (card && !e.target.closest('a,button,summary,details')) {const id=card.dataset.id; memoLayoutMode='chat';syncMemoLayout();renderMsgs();requestAnimationFrame(()=>scrollToMsg(id,true));}
 });
-bindLongPress(msgsEl, '.memo-comment', el => {if(!msgSelectMode)memoCommentMenu(el.closest('.memo-comments')?.dataset.commentId,el.dataset.commentItem);});
-bindLongPress(msgsEl, '.row', el => {if(!msgSelectMode)msgMenu(el.dataset.id);}, '.memo-comments, .memo-select-check');
+bindLongPress(msgsEl, '.memo-comment', el => memoCommentMenu(el.closest('.memo-comments')?.dataset.commentId,el.dataset.commentItem));
+bindLongPress(msgsEl, '.row', el => msgMenu(el.dataset.id), '.memo-comments, .memo-select-check');
 msgsEl.addEventListener('keydown',e=>{if(memoLayoutMode==='grid' && (e.key==='Enter'||e.key===' ') && e.target.matches('.row[data-id]')){e.preventDefault();e.target.click();}});
 function scrollToMsg(id, flash){
   const el = msgsEl.querySelector(`.row[data-id="${CSS.escape(id)}"]`); if (!el) return;
@@ -3009,26 +3034,41 @@ let fileMirrorDelay=FILE_MIRROR_DELAY;
 try{const saved=localStorage.getItem('memotalk.fileMirror.delay');if(saved!==null&&Number.isFinite(Number(saved)))fileMirrorDelay=Math.max(FILE_MIRROR_DELAY_MIN,Math.min(FILE_MIRROR_DELAY_MAX,Number(saved)));}catch(_){}
 const fileMirror={handle:null,linkId:null,timer:null,pending:false,busy:false,dirty:false,status:'off',message:'파일 폴더 연결 안 됨',auto:true};
 try { fileMirror.auto=localStorage.getItem('memotalk.fileMirror.auto')!=='false'; fileMirror.pending=localStorage.getItem('memotalk.fileMirror.pending')==='1'; }catch(_){}
-function fileMirrorStatus(status,message){
-  // Preserve detailed status for diagnostics, while keeping the hosted mobile
-  // label steady across the many normal sync phases of a single cycle.
+function fileMirrorStatus(status,message,phase){
   fileMirror.status=status;fileMirror.message=message;
   const bar=$('#file-sync-bar'), label=$('#file-sync-state');
   if(!bar||!label)return;
   const hosted=!!window.MemoTalkHostCapabilities;
-  const compact=hosted||!!window.MemoTalkNative;
+  const mobile=hosted||!!window.AndroidMemoTalk;
+  const compact=mobile||!!window.MemoTalkNative;
   bar.dataset.sync=compact&&status!=='error'&&status!=='off'?'connected':status;
   let display=message;
   if(compact){
     if(status==='error')display='공유 확인 필요';
     else if(status==='off')display='파일 폴더 미연결';
     else if(/권한.*필요|권한을 다시/.test(message))display='파일 접근 권한 확인 필요';
+    else if(mobile&&status==='pending'&&(phase==='updating'||fileMirror.busy))display='업데이트 중';
+    else if(mobile&&phase==='waiting')display='업데이트 대기';
     else display='공유 폴더 연결됨';
   }
   if(label.textContent!==display)label.textContent=display;
   label.title=message;
+  const detail=$('#file-sync-message');
+  if(detail&&detail.textContent!==message)detail.textContent=message;
   $('#btn-file-folder').disabled=fileMirror.busy;
 }
+const fileSyncToggle=$('#file-sync-toggle'), fileSyncDetail=$('#file-sync-detail');
+function setFileSyncDetails(open){
+  fileSyncDetail.hidden=!open;
+  fileSyncToggle.setAttribute('aria-expanded',String(open));
+}
+fileSyncToggle.addEventListener('click',()=>setFileSyncDetails(fileSyncDetail.hidden));
+document.addEventListener('pointerdown',event=>{
+  if(!fileSyncDetail.hidden&&!fileSyncDetail.contains(event.target)&&!fileSyncToggle.contains(event.target))setFileSyncDetails(false);
+});
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&!fileSyncDetail.hidden){setFileSyncDetails(false);fileSyncToggle.focus();}
+});
 const fileMirrorSupported=()=>!!window.MemoTalkFS || (typeof window.showDirectoryPicker==='function'&&!!window.isSecureContext);
 async function mirrorHandleStore(action,value){
   if(window.MemoTalkFS){

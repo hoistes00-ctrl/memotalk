@@ -9,7 +9,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 const packageId = 'kr.memotalk.app.sharingpreview5.syncfix';
 const activity = `${packageId}/kr.memotalk.app.MainActivity`;
 const roomName = `Upgrade test ${randomUUID().slice(0, 8)}`;
-const memoText = `Memo saved on Android 17.5.0 ${randomUUID()}`;
+const memoText = `Memo saved on Android 17.5.7 ${randomUUID()}`;
 // Integration observation deadlines, independent of product interaction settings.
 const TIMEOUT_MS = 30000;
 const POLL_MS = 250;
@@ -99,10 +99,10 @@ function findMemoExpression() {
 
 (async () => {
   assert.match(adb('get-serialno'), /^emulator-\d+/);
-  assert.match(adb('install', 'release-assets/modutalk/Modutalk-Android-17.5.0.apk'), /Success/);
+  assert.match(adb('install', 'release-candidate/Modutalk-Android-17.5.7.apk'), /Success/);
   launch();
   const oldInfo = packageInfo();
-  assert.equal(oldInfo.versionName, '17.5.0');
+  assert.equal(oldInfo.versionName, '17.5.7');
   const oldMemo = await inWebView(async evaluate => {
     // Keep the fixture independent of any new-version prompt shown by the old app.
     await evaluate(`document.querySelector('#modutalk-upgrade-later')?.click(); document.querySelector('#btn-new').click(); true`);
@@ -130,12 +130,12 @@ function findMemoExpression() {
   launch();
   await inWebView(async evaluate => {
     const persisted = await until(() => evaluate(findMemoExpression()));
-    assert.deepEqual(persisted, oldMemo, 'The 17.5.0 test memo must survive a cold restart before upgrade');
+    assert.deepEqual(persisted, oldMemo, 'The 17.5.7 test memo must survive a cold restart before upgrade');
   });
-  console.log('BASELINE PASS: the test memo was read from persistent storage after restarting 17.5.0.');
-  assert.match(adb('install', '-r', 'release-candidate/Modutalk-Android-17.5.7.apk'), /Success/);
+  console.log('BASELINE PASS: the test memo was read from persistent storage after restarting 17.5.7.');
+  assert.match(adb('install', '-r', 'release-candidate/Modutalk-Android-17.5.8.apk'), /Success/);
   const nextInfo = packageInfo();
-  assert.equal(nextInfo.versionName, '17.5.7');
+  assert.equal(nextInfo.versionName, '17.5.8');
   assert.equal(nextInfo.firstInstallTime, oldInfo.firstInstallTime);
   assert.equal(nextInfo.userId, oldInfo.userId);
   console.log('PACKAGE UPDATE PASS: version changed in place with the same installation date and app UID.');
@@ -143,13 +143,36 @@ function findMemoExpression() {
   await inWebView(async evaluate => {
     const nextMemo = await until(() => evaluate(findMemoExpression()));
     assert.deepEqual(nextMemo, oldMemo);
-    console.log('DATA PASS: the original room ID and memo were read back unchanged on 17.5.7.');
+    console.log('DATA PASS: the original room ID and memo were read back unchanged on 17.5.8.');
     assert.ok(await evaluate(`Boolean(document.querySelector('#room-select-copy') && document.querySelector('#msg-select-copy'))`),
-      'Both 17.5.7 bulk-copy actions must exist');
+      'Both 17.5.8 bulk-copy actions must exist');
+    assert.ok(await evaluate(`(() => {
+      const toggle = document.querySelector('#file-sync-toggle');
+      const list = document.querySelector('#list');
+      const top = list.getBoundingClientRect().top;
+      toggle.click();
+      const opened = toggle.getAttribute('aria-expanded') === 'true' && !document.querySelector('#file-sync-detail').hidden;
+      toggle.click();
+      return opened && top === list.getBoundingClientRect().top;
+    })()`), 'Expanding status details does not move the list');
     const roomButton = JSON.stringify(`.room[data-id="${oldMemo.roomId}"]`);
     await until(() => evaluate(`Boolean(document.querySelector(${roomButton})?.getClientRects().length)`));
     await evaluate(`document.querySelector(${roomButton}).click(); true`);
     await until(() => evaluate(`document.querySelector('#msgs')?.textContent.includes(${JSON.stringify(memoText)})`));
+    await evaluate(`(() => {
+      const input = document.querySelector('#input');
+      input.value = ${JSON.stringify('Second test memo ' + memoText)};
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('#btn-send').click();
+      return true;
+    })()`);
+    await until(() => evaluate(`document.querySelectorAll('#msgs .row[data-id]').length === 2`));
+    await evaluate(`(() => {
+      document.querySelector('#btn-select-memos').click();
+      for (const row of document.querySelectorAll('#msgs .row[data-id]')) row.click();
+      return true;
+    })()`);
+    assert.equal(await evaluate(`document.querySelectorAll('#msgs .memo-select-check[aria-pressed="true"]').length`), 2);
   });
-  console.log('ANDROID UPGRADE PASS: existing 17.5.0 updated to 17.5.7 without uninstall, same UID and install time, existing memo preserved and displayed, shared bulk-copy actions present.');
+  console.log('ANDROID UPGRADE PASS: 17.5.7 to 17.5.8 in place, existing memo preserved, stable status dropdown and two selected memos verified.');
 })().catch(error => { console.error(error); process.exitCode = 1; });
