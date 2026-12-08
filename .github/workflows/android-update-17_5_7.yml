@@ -119,9 +119,11 @@ jobs:
         run: |
           tag=modutalk-v17.5.7
           sha256sum Modutalk-Android-17.5.7.apk > SHA256SUMS-Android.txt
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo '17.5.7 already exists. Existing assets will not be modified.'
-            exit 1
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets > release.json 2>/dev/null; then
+            jq -e '.isDraft == false and .isPrerelease == false and
+              ([.assets[].name] | index("Modutalk-Android-17.5.7.apk") == null and index("SHA256SUMS-Android.txt") == null)' release.json >/dev/null
+            gh release upload "$tag" Modutalk-Android-17.5.7.apk SHA256SUMS-Android.txt --repo "$GITHUB_REPOSITORY"
+            exit 0
           fi
           gh release create "$tag" Modutalk-Android-17.5.7.apk SHA256SUMS-Android.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
