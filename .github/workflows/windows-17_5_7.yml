@@ -1,0 +1,88 @@
+name: Verify and publish Windows 17.5.7
+on:
+  push:
+    branches: [release/windows-17_5_7]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate versions and regression tests
+        run: |
+          python scripts/sync-app-info.py --check
+          python scripts/build-obsidian-view.py --check
+          node tests/check-ui.mjs
+          node --test tests/*.test.cjs
+      - name: Build Windows installers
+        working-directory: windows
+        run: |
+          npm ci
+          npx electron-builder --win nsis portable --publish never
+      - name: Exercise real packaged application with disposable data
+        run: node tests/windows-layout-packaged.cjs "windows/dist/win-unpacked/모두톡.exe"
+      - name: Browser regression tests
+        run: |
+          python -m pip install playwright
+          python -m playwright install chromium
+          python tests/peer-browser-smoke.py
+          python tests/manual-room-merge-browser.py
+          python tests/location-title-browser.py
+          python tests/mobile-multi-select.py
+      - name: Exercise the actual Windows setup installer
+        run: |
+          $setup = (Resolve-Path 'windows/dist/Modutalk-Setup-17.5.7-x64.exe').Path
+          $dest = Join-Path $env:RUNNER_TEMP 'Modutalk-17.5.7-installed'
+          $installer = Start-Process -FilePath $setup -ArgumentList '/S', "/D=$dest" -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { throw "Setup failed: $($installer.ExitCode)" }
+          $installed = Join-Path $dest '모두톡.exe'
+          if (-not (Test-Path $installed)) { throw "Setup did not install $installed" }
+          node tests/windows-layout-packaged.cjs $installed
+      - name: Hash and publish verified Windows release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = 'modutalk-v17.5.7'
+          $files = @('windows/dist/Modutalk-Setup-17.5.7-x64.exe', 'windows/dist/Modutalk-Portable-17.5.7-x64.exe')
+          $checksums = 'windows/dist/SHA256SUMS-Windows.txt'
+          foreach ($p in $files) {
+            if (-not (Test-Path $p)) { throw "Missing installer: $p" }
+            $stream = [IO.File]::OpenRead((Resolve-Path $p).Path)
+            try { if ($stream.ReadByte() -ne 77 -or $stream.ReadByte() -ne 90) { throw "Not a Windows executable: $p" } }
+            finally { $stream.Dispose() }
+          }
+          $files | ForEach-Object { "$((Get-FileHash -Algorithm SHA256 $_).Hash.ToLowerInvariant())  $(Split-Path $_ -Leaf)" } |
+            Set-Content -Encoding ascii $checksums
+          $files += $checksums
+          $existing = gh release view $tag --repo $env:GITHUB_REPOSITORY --json isDraft,isPrerelease,assets 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag @files --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title '모두톡 17.5.7 정식판' --notes-file docs/17.5.7-windows-release.ko.md
+          } else {
+            $release = $existing | ConvertFrom-Json
+            if ($release.isDraft -or $release.isPrerelease) { throw 'An existing non-stable 17.5.7 release must not be modified.' }
+            $names = @($release.assets | ForEach-Object { $_.name })
+            foreach ($p in $files) {
+              if ($names -contains (Split-Path $p -Leaf)) { throw 'Existing Windows asset will not be overwritten.' }
+            }
+            gh release upload $tag @files --repo $env:GITHUB_REPOSITORY
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'Windows publication did not finish successfully.' }
+          $remote = gh release view $tag --repo $env:GITHUB_REPOSITORY --json isDraft,isPrerelease,assets | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $remote.isDraft -or $remote.isPrerelease) { throw 'Could not verify the stable release.' }
+          foreach ($p in $files) {
+            $asset = $remote.assets | Where-Object { $_.name -eq (Split-Path $p -Leaf) }
+            if (-not $asset -or $asset.size -ne (Get-Item $p).Length) { throw "Published size mismatch: $p" }
+          }
