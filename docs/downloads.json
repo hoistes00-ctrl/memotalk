@@ -5,7 +5,7 @@
   "tag": "modutalk-v17.5.0",
   "files": {
     "windows": "Modutalk-Setup-17.5.7-x64.exe",
-    "android": "Modutalk-Android-17.5.0.apk",
+    "android": "Modutalk-Android-17.5.7.apk",
     "portable": "Modutalk-Portable-17.5.7-x64.exe",
     "obsidian": "Modutalk-Obsidian-17.5.0.zip"
   },
@@ -15,6 +15,10 @@
       "tag": "modutalk-v17.5.7"
     },
     "portable": {
+      "version": "17.5.7",
+      "tag": "modutalk-v17.5.7"
+    },
+    "android": {
       "version": "17.5.7",
       "tag": "modutalk-v17.5.7"
     }

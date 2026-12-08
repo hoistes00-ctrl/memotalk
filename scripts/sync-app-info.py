@@ -38,6 +38,10 @@ downloads['files']['obsidian']='Modutalk-Obsidian-'+INFO['version']+'.zip'
 downloads['platforms']={kind:{'version':WINDOWS_INFO['version'],'tag':'modutalk-v'+WINDOWS_INFO['version']} for kind in ['windows','portable']}
 downloads['files']['windows']='Modutalk-Setup-'+WINDOWS_INFO['version']+'-x64.exe'
 downloads['files']['portable']='Modutalk-Portable-'+WINDOWS_INFO['version']+'-x64.exe'
+android_version=INFO.get('androidVersion',INFO['version'])
+assert re.fullmatch(r'\d+\.\d+\.\d+',android_version)
+downloads['platforms']['android']={'version':android_version,'tag':'modutalk-v'+android_version}
+downloads['files']['android']='Modutalk-Android-'+android_version+'.apk'
 write('docs/downloads.json',json.dumps(downloads,ensure_ascii=False,indent=2)+'\n')
 plugin_manifest=ROOT/'obsidian/modutalk-sync-view/manifest.json'
 if plugin_manifest.exists():

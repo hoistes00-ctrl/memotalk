@@ -1,0 +1,113 @@
+name: Verify and publish signed Android 17.5.7
+on:
+  push:
+    branches: [release/android-signed-17_5_7]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: modutalk-android-signed-17-5-7
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Check shared features, native unit tests and package identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/sync-app-info.py --check
+          python scripts/build-obsidian-view.py --check
+          node tests/check-ui.mjs
+          node --test tests/*.test.cjs
+          sdkmanager 'build-tools;35.0.0' 'platforms;android-35'
+          gradle -p android --no-daemon testSharingPreviewUnitTest
+          cd release-candidate
+          sha256sum -c SHA256SUMS-Android.txt
+          cd ..
+          old=release-assets/modutalk/Modutalk-Android-17.5.0.apk
+          apk=release-candidate/Modutalk-Android-17.5.7.apk
+          builder="$ANDROID_HOME/build-tools/35.0.0"
+          echo "9a60ad63262456bd14472db62fce11082b78d512f2f1bae52efbbca165c29ea9  $old" | sha256sum -c -
+          for file in "$old" "$apk"; do
+            "$builder/apksigner" verify --print-certs "$file" | grep -Fx 'Signer #1 certificate SHA-256 digest: 2ac9518dd20995d5caf191522e81e5f18048ab3c956b196f825bf6020bea6b1a'
+          done
+          "$builder/aapt" dump badging "$apk" > "$RUNNER_TEMP/modutalk.apk.badging"
+          grep -F "package: name='kr.memotalk.app.sharingpreview5.syncfix' versionCode='32' versionName='17.5.7'" "$RUNNER_TEMP/modutalk.apk.badging"
+          python tests/check-android-package.py "$apk"
+      - name: Check bulk-selection in phone and tablet layouts
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+          python tests/mobile-multi-select.py
+      - name: Enable emulator device access
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Update installed Android 17.5.0 and verify saved memo survives
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: node tests/verify-signed-android-upgrade.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-android-17.5.7
+          if-no-files-found: error
+          path: release-candidate/*
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-android-17.5.7
+      - name: Publish the same 17.5.7 release for Windows and Android
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=modutalk-v17.5.7
+          sha256sum -c SHA256SUMS-Android.txt
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets > before.json
+          jq -e '.isDraft == false and .isPrerelease == false and
+            ([.assets[].name] | index("Modutalk-Setup-17.5.7-x64.exe") != null and
+             index("Modutalk-Android-17.5.7.apk") == null and index("SHA256SUMS-Android.txt") == null)' before.json >/dev/null
+          gh release upload "$tag" Modutalk-Android-17.5.7.apk SHA256SUMS-Android.txt --repo "$GITHUB_REPOSITORY"
+          gh release download "$tag" --pattern Modutalk-Android-17.5.7.apk --dir verified-public --repo "$GITHUB_REPOSITORY"
+          cmp Modutalk-Android-17.5.7.apk verified-public/Modutalk-Android-17.5.7.apk
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json body --jq .body > notes.md
+          cat >> notes.md <<'EOF'
+
+          ## Android 17.5.7
+
+          휴대폰과 태블릿용 `Modutalk-Android-17.5.7.apk`입니다. Windows 17.5.7과 같은 소스의 방·메모 다중 선택, 텍스트 복사, 휴지통 기능을 포함합니다. Android의 버전 확인과 Wi-Fi 다운로드를 지원합니다.
+
+          기존 독립 앱 17.5.0과 앱 ID 및 서명이 일치합니다. 새 APK를 기존 앱 위에 설치하면 됩니다. 시험 기기에서 기존 메모의 내용과 ID가 유지되고 새 화면에서 열리는 것을 검증했습니다.
+          EOF
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title '모두톡 17.5.7 · Windows와 Android' --notes-file notes.md

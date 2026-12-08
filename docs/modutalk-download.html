@@ -10,7 +10,7 @@
   try{
     const response=await fetch('./downloads.json');if(!response.ok)throw Error('configuration');
     const config=await response.json(),base='https://github.com/'+config.repository;
-    document.title=config.displayName+' 다운로드';document.getElementById('version').textContent='Windows '+(config.platforms?.windows?.version||config.version)+' · Android '+config.version;
+    document.title=config.displayName+' 다운로드';document.getElementById('version').textContent='Windows '+(config.platforms?.windows?.version||config.version)+' · Android '+(config.platforms?.android?.version||config.version);
     document.getElementById('release').href=base+'/releases';
     const releases=new Map();let failed=0;
     for(const [kind,name]of Object.entries(config.files)){
