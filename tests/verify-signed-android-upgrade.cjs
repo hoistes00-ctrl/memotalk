@@ -13,6 +13,8 @@ const memoText = `Memo saved on Android 17.5.0 ${randomUUID()}`;
 // Integration observation deadlines, independent of product interaction settings.
 const TIMEOUT_MS = 30000;
 const POLL_MS = 250;
+// A WebView storage write can be visible in memory before it reaches disk.
+const STORAGE_SETTLE_MS = 12000;
 
 function adb(...args) {
   return execFileSync('adb', args, { encoding: 'utf8', timeout: TIMEOUT_MS });
@@ -122,15 +124,26 @@ function findMemoExpression() {
     return until(() => evaluate(findMemoExpression()));
   });
 
+  adb('shell', 'input', 'keyevent', 'KEYCODE_HOME');
+  await delay(STORAGE_SETTLE_MS);
+  adb('shell', 'am', 'force-stop', packageId);
+  launch();
+  await inWebView(async evaluate => {
+    const persisted = await until(() => evaluate(findMemoExpression()));
+    assert.deepEqual(persisted, oldMemo, 'The 17.5.0 test memo must survive a cold restart before upgrade');
+  });
+  console.log('BASELINE PASS: the test memo was read from persistent storage after restarting 17.5.0.');
   assert.match(adb('install', '-r', 'release-candidate/Modutalk-Android-17.5.7.apk'), /Success/);
   const nextInfo = packageInfo();
   assert.equal(nextInfo.versionName, '17.5.7');
   assert.equal(nextInfo.firstInstallTime, oldInfo.firstInstallTime);
   assert.equal(nextInfo.userId, oldInfo.userId);
+  console.log('PACKAGE UPDATE PASS: version changed in place with the same installation date and app UID.');
   launch();
   await inWebView(async evaluate => {
     const nextMemo = await until(() => evaluate(findMemoExpression()));
     assert.deepEqual(nextMemo, oldMemo);
+    console.log('DATA PASS: the original room ID and memo were read back unchanged on 17.5.7.');
     assert.ok(await evaluate(`Boolean(document.querySelector('#room-select-copy') && document.querySelector('#msg-select-copy'))`),
       'Both 17.5.7 bulk-copy actions must exist');
     const roomButton = JSON.stringify(`.room[data-id="${oldMemo.roomId}"]`);
