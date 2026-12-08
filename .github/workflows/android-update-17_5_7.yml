@@ -78,13 +78,8 @@ jobs:
           else
             echo '::warning::The established Android signing key is unavailable. Stable release is blocked.'
           fi
-          gradle -p android --no-daemon testDebugUnitTest assembleDebug
-          apk=android/app/build/outputs/apk/debug/app-debug.apk
-          "$signer" verify "$apk"
-          "$aapt" dump badging "$apk" >/tmp/modutalk-apk-badging
-          grep -F "name='kr.memotalk.app.test'" /tmp/modutalk-apk-badging
-          cp "$apk" android-stage/Modutalk-Android-17.5.7-isolated-test.apk
-          echo 'matching=false' >> "$GITHUB_OUTPUT"
+          echo '::error::Existing signing key is required. No test APK or release will be generated.'
+          exit 1
       - name: Enable disposable emulator access
         if: steps.package.outputs.matching == 'true'
         run: |
