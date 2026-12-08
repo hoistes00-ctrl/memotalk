@@ -18,7 +18,11 @@ def open_test_page(page, url):
     # Report synthetic progress and a repeated view render through the real UI functions.
     marker='boot();\nfunction scheduleAppUpdatePrompt'
     assert source.count(marker)==1
-    source=source.replace(marker,'window.testUi={status:fileMirrorStatus,repeatMemoRender:renderMsgs};\n'+marker)
+    source=source.replace(marker,'''window.testUi={
+      status:fileMirrorStatus,
+      editThirdMemo(text){return backend.updateMsg('Alpha','m3',{text});},
+      thirdMemoText(){return S.msgs.find(m=>m.id==='m3')?.text;}
+    };\n'''+marker)
     page.route(url,lambda route:route.fulfill(status=200,content_type='text/html; charset=utf-8',body=source))
     page.goto(url)
 
@@ -51,12 +55,23 @@ def choose_during_refresh(page, context):
     bubble.scroll_into_view_if_needed()
     point=bubble.bounding_box()
     touch=context.new_cdp_session(page)
+    page.evaluate('window.pressedMemoNode=document.querySelector(".row[data-id=m2]")')
     touch.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[{'x':point['x']+point['width']/2,'y':point['y']+point['height']/2}]})
-    page.evaluate('testUi.repeatMemoRender()')
+    page.evaluate('testUi.editThirdMemo("keep memo after background update")')
+    page.wait_for_function('testUi.thirdMemoText()==="keep memo after background update"')
+    assert page.evaluate('pressedMemoNode.isConnected'), 'Receiving changes must keep the touched row until release'
     # The fixture uses the existing hold control's 100 ms minimum.
     # A slow 160 ms tap must still select while the editor remains in selection mode.
     page.wait_for_timeout(160)
     touch.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
+    touch.detach()
+
+def swipe_without_selecting(page, context):
+    rect=page.locator('.row[data-id=m3] .bubble').bounding_box()
+    x,y=rect['x']+rect['width']/2,rect['y']+rect['height']/2
+    touch=context.new_cdp_session(page)
+    for typ,points in [('touchStart',[{'x':x,'y':y}]),('touchMove',[{'x':x-30,'y':y}]),('touchEnd',[])]:
+        touch.send('Input.dispatchTouchEvent',{'type':typ,'touchPoints':points})
     touch.detach()
 
 def run():
@@ -99,6 +114,13 @@ def run():
           expect(page.locator('#msg-selected-count')).to_have_text('2개 선택')
           expect(page.locator('.row[data-id=m1] .memo-select-check')).to_have_attribute('aria-pressed','true')
           expect(page.locator('.row[data-id=m2] .memo-select-check')).to_have_attribute('aria-pressed','true')
+          swipe_without_selecting(page, context)
+          expect(page.locator('#msg-selected-count')).to_have_text('2개 선택')
+          third=page.locator('.row[data-id=m3] .memo-select-check')
+          third.tap()
+          expect(page.locator('#msg-selected-count')).to_have_text('3개 선택')
+          third.tap()
+          expect(page.locator('#msg-selected-count')).to_have_text('2개 선택')
           page.locator('#msg-select-copy').tap()
           text=page.evaluate('navigator.clipboard.readText()')
           assert text.replace('\r\n','\n')=='first memo\n\nsecond memo',repr(text)

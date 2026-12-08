@@ -1,6 +1,6 @@
 {
   "name": "memotalk-desktop",
-  "version": "17.5.8",
+  "version": "17.5.9",
   "private": true,
   "description": "모두톡 - Windows 설치형 메모 앱",
   "main": "main.js",

@@ -337,7 +337,7 @@ body{position:relative;margin:0}
 .room-location-bar{display:flex;align-items:center;justify-content:space-between;gap:6px}
 #btn-select-memos{min-height:36px;flex-shrink:0;padding:4px 9px;color:var(--ink);background:var(--surface-2);border-radius:8px;text-decoration:none}
 .memo-select-check{display:none}
-.msg-select-mode .memo-select-check{display:grid;place-items:center;align-self:center;flex:0 0 34px;width:34px;min-height:34px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
+.msg-select-mode .memo-select-check{display:grid;place-items:center;align-self:center;flex:none;inline-size:44px;min-block-size:44px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
 .msg-select-mode .memo-select-check[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .msg-select-mode .row{justify-content:flex-start;cursor:pointer;gap:4px}
 .msg-select-mode .row{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
@@ -2423,6 +2423,7 @@ async function renderGlobalResults(){
 /* ---------- room view ---------- */
 let msgSelectMode=false, msgSelectionBusy=false;
 const chosenMemos=new Set();
+let memoTouch=null, memoRefreshDeferred=false, ignoreNextMemoTouchClick=false;
 function syncMemoSelection(){
   const live=new Set(S.msgs.map(m=>m.id));
   for(const id of chosenMemos)if(!live.has(id))chosenMemos.delete(id);
@@ -2445,14 +2446,16 @@ function syncMemoSelection(){
 }
 function stopMemoSelection(){
   if(msgSelectionBusy)return;
-  msgSelectMode=false;chosenMemos.clear();syncMemoSelection();
+  msgSelectMode=false;memoTouch=null;chosenMemos.clear();
+  if(memoRefreshDeferred){memoRefreshDeferred=false;renderMsgs();}
+  syncMemoSelection();
 }
 function startMemoSelection(id){
   if(msgSelectionBusy||!S.cur||!S.msgs.length)return;
   msgSelectMode=true;if(id)chosenMemos.add(id);syncMemoSelection();
 }
 function toggleMemoChoice(id){
-  if(msgSelectionBusy)return;
+  if(msgSelectionBusy||!S.msgs.some(m=>m.id===id))return;
   if(chosenMemos.has(id))chosenMemos.delete(id);else chosenMemos.add(id);
   syncMemoSelection();
 }
@@ -2674,9 +2677,11 @@ function showMemoMarkup(html){
 }
 function renderMsgs(){
   if (!S.cur) return;
+  // During a selection gesture, keep the touched row live until the finger lifts.
+  if(memoTouch){memoRefreshDeferred=true;return;}
   renderRoomHeader();
   const nearBottom = msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < tuning.messageEdge;
-  const stick = memoLayoutMode === 'chat' && memoSortMode==='old' && (S.forceBottom || (!memoUserReading && nearBottom));
+  const stick = !msgSelectMode && memoLayoutMode === 'chat' && memoSortMode==='old' && (S.forceBottom || (!memoUserReading && nearBottom));
   if (!S.msgsLoaded){ showMemoMarkup(''); syncMemoSelection(); return; }
   if (!S.msgs.length){ showMemoMarkup(`<p class="room-empty">아직 메모가 없어요. 아래에 적어서 나에게 보내 보세요.</p>`); syncMemoSelection(); return; }
   const q = S.rs.open ? S.rs.q : '';
@@ -2711,11 +2716,38 @@ msgsEl.addEventListener('toggle',e=>{
   if(summary){const count=S.msgs.find(m=>m.id===details.dataset.commentId)?.comments?.length||0;summary.textContent=`댓글 ${count}개 · ${details.open?'접기':'펼치기'}`;}
 },true);
 msgsEl.addEventListener('load', e => {
-  if (e.target.tagName === 'IMG' && !S.rs.open && msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < tuning.imageEdge) msgsEl.scrollTop = msgsEl.scrollHeight;
+  if (e.target.tagName === 'IMG' && !msgSelectMode && !S.rs.open && msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < tuning.imageEdge) msgsEl.scrollTop = msgsEl.scrollHeight;
 }, true);
+msgsEl.addEventListener('pointerdown',event=>{
+  ignoreNextMemoTouchClick=false;
+  if(!msgSelectMode||msgSelectionBusy||event.pointerType==='mouse'||!event.isPrimary)return;
+  const row=event.target.closest('.row[data-id]');
+  if(row)memoTouch={pointerId:event.pointerId,roomId:S.cur,memoId:row.dataset.id,x:event.clientX,y:event.clientY,moved:false};
+});
+msgsEl.addEventListener('pointermove',event=>{
+  if(memoTouch?.pointerId===event.pointerId&&Math.hypot(event.clientX-memoTouch.x,event.clientY-memoTouch.y)>tuning.slop)memoTouch.moved=true;
+});
+function finishMemoTouch(event,cancelled){
+  const touch=memoTouch;
+  if(!touch||touch.pointerId!==event.pointerId)return;
+  memoTouch=null;
+  const hit=document.elementFromPoint(event.clientX,event.clientY)?.closest('.row[data-id]');
+  if(!cancelled&&msgSelectMode){
+    // Ignore the compatibility click from this pointer, including cancelled taps
+    // that the browser still reports as a click. Keyboard clicks remain available.
+    ignoreNextMemoTouchClick=true;
+    if(!touch.moved&&Math.hypot(event.clientX-touch.x,event.clientY-touch.y)<=tuning.slop&&
+       S.cur===touch.roomId&&hit?.dataset.id===touch.memoId)toggleMemoChoice(touch.memoId);
+  }
+  if(memoRefreshDeferred){memoRefreshDeferred=false;renderMsgs();}
+}
+msgsEl.addEventListener('pointerup',event=>finishMemoTouch(event,false));
+msgsEl.addEventListener('pointercancel',event=>finishMemoTouch(event,true));
+msgsEl.addEventListener('lostpointercapture',event=>finishMemoTouch(event,true));
 msgsEl.addEventListener('click', e => {
   if (msgSelectMode){
     const row=e.target.closest('.row[data-id]');
+    if(ignoreNextMemoTouchClick&&e.detail>0){ignoreNextMemoTouchClick=false;e.preventDefault();return;}
     if(row){e.preventDefault();toggleMemoChoice(row.dataset.id);}
     return;
   }
