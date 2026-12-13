@@ -91,6 +91,7 @@ public class MainActivity extends Activity {
     private String waitingExportBase64;
     private String waitingSession="";
     private ValueCallback<Uri[]> fileChooserCallback;
+    private android.window.OnBackInvokedCallback systemBackCallback;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -140,6 +141,11 @@ public class MainActivity extends Activity {
             root.requestApplyInsets();
         } else {
             setContentView(web);
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            systemBackCallback = this::handleSystemBack;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, systemBackCallback);
         }
         // The document's .msgs is the vertical scroller, not the entire WebView.
         web.setVerticalScrollBarEnabled(false);
@@ -597,13 +603,21 @@ public class MainActivity extends Activity {
         }catch(ActivityNotFoundException|SecurityException error){return false;}
     }
     @Override public void onBackPressed() {
-        if(web==null){super.onBackPressed();return;}
-        web.evaluateJavascript("document.querySelector('#app')?.dataset.view === 'room'", result -> {
-            if("true".equals(result))web.evaluateJavascript("document.querySelector('#btn-back')?.click()",null);
-            else moveTaskToBack(true);
+        handleSystemBack();
+    }
+
+    private void handleSystemBack() {
+        if(web==null){moveTaskToBack(true);return;}
+        web.evaluateJavascript("window.__modutalkHandleSystemBack?.() === true", result -> {
+            if(!isFinishing() && !isDestroyed() && !"true".equals(result))moveTaskToBack(true);
         });
     }
+
     @Override protected void onDestroy() {
+        if (Build.VERSION.SDK_INT >= 33 && systemBackCallback != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(systemBackCallback);
+            systemBackCallback = null;
+        }
         if(web!=null) {web.destroy();web=null;}
         updateIo.shutdownNow(); io.shutdown(); super.onDestroy();
     }

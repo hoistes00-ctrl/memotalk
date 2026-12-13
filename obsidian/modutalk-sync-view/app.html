@@ -3789,6 +3789,22 @@ function closeRoom(){
   $('#room').hidden = true; $('#pick-room').hidden = false; app.dataset.view = 'list'; renderList();
 }
 $('#btn-back').addEventListener('click', () => { stopMemoSelection(); if (S.cur) S.drafts[S.cur] = S.editing ? '' : input.value; app.dataset.view = 'list'; renderList(); });
+// Called only by the Android host after the system accepts a Back gesture.
+window.__modutalkHandleSystemBack = () => {
+  if (viewerEl) { closeViewer(); return true; }
+  if (sheetOpen) { closeSheet(); return true; }
+  if (app.dataset.view === 'room') {
+    if (msgSelectMode) { stopMemoSelection(); return true; }
+    if (S.rs.open) { closeRoomSearch(); return true; }
+    app.classList.remove('list-collapsed');
+    syncListVisibility();
+    $('#btn-back').click();
+    return true;
+  }
+  if (roomSelectMode) { stopRoomSelection(); return true; }
+  if (!$('#gsearch').hidden) { $('#gsearch-close').click(); return true; }
+  return false;
+};
 function renderRoomHeader(){
   const r = curRoom(); if (!r) return;
   $('#room-name').textContent = r.name;$('#room-name').title=r.name;
