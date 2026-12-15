@@ -1,7 +1,6 @@
 name: Verify and publish Windows 17.5.11
 on:
-  push:
-    branches: [claude/project-thread-5u4qo4]
+  # Published once from claude/project-thread-5u4qo4 (d93e575); manual re-runs only.
   workflow_dispatch:
 permissions:
   contents: write
