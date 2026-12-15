@@ -61,7 +61,7 @@ jobs:
           done
           "$aapt" dump badging "$apk" > /tmp/modutalk-apk-badging
           grep -F "package: name='kr.memotalk.app.sharingpreview5.syncfix' versionCode='35' versionName='17.5.10'" /tmp/modutalk-apk-badging
-          python tests/check-android-package.py "$apk"
+          python tests/check-android-package.py "$apk" --windows-crlf
           cp "$apk" android-stage/Modutalk-Android-17.5.10.apk
           echo 'matching=true' >> "$GITHUB_OUTPUT"
       - name: Enable disposable emulator access
