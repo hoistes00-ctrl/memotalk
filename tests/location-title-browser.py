@@ -109,7 +109,7 @@ def main():
                 assert page.locator('#number-titleLeading').input_value()=='1.6'
                 assert page.locator('#room-title-mode').input_value()=='two'
                 page.locator('[data-reset=titleFont]').click();page.locator('[data-reset=titleLeading]').click();page.locator('#reset-title-mode').click()
-                assert page.locator('#number-titleFont').input_value()=='17'
+                assert page.locator('#number-titleFont').input_value()=='16'
                 assert page.locator('#room-title-mode').input_value()=='full'
                 page.locator('#close-controls').click()
                 if page.locator('#btn-back').is_visible():page.locator('#btn-back').click()

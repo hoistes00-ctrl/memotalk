@@ -142,19 +142,19 @@ body{position:relative;margin:0}
 .room{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding-block:10px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .room:hover{background:var(--surface-2)}
 .room.on{background:var(--surface-2)}
-.av{width:46px;height:46px;border-radius:16px;display:grid;place-items:center;font-weight:600;font-size:18px;color:var(--av-ink);flex:0 0 auto}
-.rmain{flex:1;min-width:0;display:flex;flex-direction:column}
+.av{width:44px;height:44px;border-radius:15px;display:grid;place-items:center;font-weight:600;font-size:17px;color:var(--av-ink);flex:0 0 auto}
+.rmain{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .rtop{display:flex;align-items:flex-start;gap:5px;min-width:0}
-.rname{font-weight:600;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;font-size:var(--room-title-size,inherit);line-height:var(--room-title-leading,normal);}
+.rname{font-weight:600;letter-spacing:-.01em;color:var(--ink);white-space:normal;word-break:keep-all;overflow-wrap:anywhere;font-size:var(--room-title-size,inherit);line-height:var(--room-title-leading,normal);}
 .rtop svg{width:13px;height:13px;color:var(--ink-3);flex:0 0 auto}
 .rtop .rname{flex:1;min-width:0;max-width:100%}
 :root[data-title-mode="compact"] .list .room .rname{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--room-title-lines);overflow:hidden;}
 :root[data-title-mode="compact"] .list.grid-view .room .rname{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--room-title-lines);overflow:hidden;}
 :root[data-title-mode="compact"] .list .folderline .foldname{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--room-title-lines);overflow:hidden;}
-.rmeta{display:flex;flex-wrap:wrap;gap:4px 10px;min-width:0;}
+.rmeta{display:flex;flex-wrap:wrap;gap:2px 10px;min-width:0;font-size:12px;line-height:1.4;color:var(--ink-3);}
 .rmeta .rtime{margin:0;align-self:auto;}
 .rpath{font-size:12px;color:var(--ink-3);white-space:normal;overflow-wrap:anywhere;}
-.rtags{flex:0 1 auto;min-width:0;font-size:12px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rtags{flex:0 1 auto;min-width:0;font-size:12px;line-height:1.4;font-weight:500;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tagbar{display:flex;gap:6px;overflow-x:auto;padding-block:2px 10px;background:var(--surface);scrollbar-width:none;flex:0 0 auto}
 .tagbar::-webkit-scrollbar{display:none}
 .chip{flex:0 0 auto;display:inline-flex;align-items:center;gap:5px;height:32px;padding:0 12px;border-radius:999px;background:var(--surface-2);color:var(--ink-2);font-size:13.5px;white-space:nowrap}
@@ -170,7 +170,7 @@ body{position:relative;margin:0}
 .tagsugg{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
 .tagsugg:empty{display:none}
 .tagsugg .chip{height:28px;font-size:13px}
-.rlast{font-size:13.5px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rlast{font-size:14px;line-height:1.45;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rtime{font-size:12px;color:var(--ink-3);align-self:flex-start;margin-top:3px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .section-label{font-size:12px;font-weight:600;letter-spacing:.04em;color:var(--ink-3);padding-block:14px 6px}
 .hit{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;padding-block:10px;border-bottom:1px solid var(--line)}
@@ -187,8 +187,8 @@ body{position:relative;margin:0}
 
 .folderline{display:flex;align-items:center;gap:6px;width:100%;padding:9px 16px;background:var(--surface-2);border-top:1px solid var(--line);text-align:left;font-weight:600}
 .folderline .foldtoggle{flex:1;display:flex;align-items:center;gap:8px;min-width:0;text-align:left}
-.folderline .foldname{min-width:0;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;font-size:var(--room-title-size,inherit);line-height:var(--room-title-leading,normal);}
-.folderline .foldcount{font-size:12px;font-weight:400;color:var(--ink-3)}
+.folderline .foldname{min-width:0;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;letter-spacing:-.01em;font-size:calc(var(--room-title-size,16px) * .94);line-height:var(--room-title-leading,normal);}
+.folderline .foldcount{font-size:12px;font-weight:400;color:var(--ink-3);font-variant-numeric:tabular-nums}
 .folderline .foldmenu{padding:4px 10px;font-size:19px}
 .folderline .foldrename{flex:none;padding:.5em;display:inline-flex;align-items:center;justify-content:center}
 .folderline .foldrename svg{width:1.2em;height:1.2em}
@@ -578,14 +578,14 @@ const MESSAGE_FOLLOW_EDGE = 90, IMAGE_FOLLOW_EDGE = 400;
 const FADE_DURATION = 150, SHEET_DURATION = 200, FLASH_DURATION = 1400, SPIN_DURATION = 1000;
 // A frame delta cap of 50 ms prevents jumps when a background tab resumes; higher permits larger jumps.
 const SCROLL_FRAME_CAP = 50;
-// Existing header default 17 px; larger makes room titles easier to read.
-const ROOM_TITLE_FONT_DEFAULT=17;
+// 16 px keeps list titles clearly above the 14 px preview without crowding long Korean titles; larger makes titles easier to read.
+const ROOM_TITLE_FONT_DEFAULT=16;
 // CSS font sizes accept zero or positive finite lengths; zero hides only titles.
 const ROOM_TITLE_FONT_MIN=0,ROOM_TITLE_FONT_MAX=Infinity;
 // Native number-input 'any' permits every fractional CSS pixel size.
 const ROOM_TITLE_FONT_STEP='any';
-// Custom 1.4 line-height ratio; higher leaves more space between wrapped title lines.
-const ROOM_TITLE_LEADING_DEFAULT=1.4;
+// 1.35 line-height keeps wrapped Korean titles compact but legible; higher leaves more space between wrapped title lines.
+const ROOM_TITLE_LEADING_DEFAULT=1.35;
 // CSS unitless line-height accepts all nonnegative finite ratios.
 const ROOM_TITLE_LEADING_MIN=0,ROOM_TITLE_LEADING_MAX=Infinity,ROOM_TITLE_LEADING_STEP='any';
 // Default shows every title line. Lower line counts show denser summaries.
