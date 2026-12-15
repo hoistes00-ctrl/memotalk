@@ -20,18 +20,6 @@ jobs:
       matching: ${{ steps.package.outputs.matching }}
     steps:
       - uses: actions/checkout@v4
-      - name: Load existing owner signing identity, and require it
-        env:
-          KEYSTORE_B64: ${{ secrets.MEMOTALK_ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PW: ${{ secrets.MEMOTALK_ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.MEMOTALK_ANDROID_KEY_ALIAS }}
-          KEY_PW: ${{ secrets.MEMOTALK_ANDROID_KEY_PASSWORD }}
-        run: |
-          if [[ -z "$KEYSTORE_B64" || -z "$KEYSTORE_PW" || -z "$KEY_ALIAS" || -z "$KEY_PW" ]]; then
-            echo '::error::The current Android signing key is not configured for this workflow. No APK will be published.'
-            exit 1
-          fi
-          python3 .github/scripts/setup-peer-preview-signing.py
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -57,7 +45,7 @@ jobs:
           python3 -m pip install playwright
           python3 -m playwright install --with-deps chromium
           python3 tests/mobile-multi-select.py
-      - name: Build and verify the signed Android 17.5.10 APK
+      - name: Verify the locally signed Android 17.5.10 APK
         id: package
         shell: bash
         run: |
@@ -65,24 +53,17 @@ jobs:
           signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
           mkdir -p android-stage
-          if [ "$MEMOTALK_PREVIEW_SIGNING" = owner ]; then
-            gradle -p android --no-daemon testSharingPreviewUnitTest assembleSharingPreview
-            apk=android/app/build/outputs/apk/sharingPreview/app-sharingPreview.apk
-            cert=$("$signer" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
-            if [ "$cert" = '2ac9518dd20995d5caf191522e81e5f18048ab3c956b196f825bf6020bea6b1a' ]; then
-              "$aapt" dump badging "$apk" > /tmp/modutalk-apk-badging
-              grep -E "package: name='kr.memotalk.app.sharingpreview5.syncfix' versionCode='35' versionName='17.5.10'" /tmp/modutalk-apk-badging
-              python tests/check-android-package.py "$apk"
-              cp "$apk" android-stage/Modutalk-Android-17.5.10.apk
-              echo 'matching=true' >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            echo '::warning::The configured key does not match the already installed 17.5.0 APK.'
-          else
-            echo '::warning::The established Android signing key is unavailable. Stable release is blocked.'
-          fi
-          echo '::error::Existing signing key is required. No test APK or release will be generated.'
-          exit 1
+          apk=release-candidate/Modutalk-Android-17.5.10.apk
+          echo '7653bbc50fd02800a427fbbda9ac1491a4610d8dea764d533ddc756bf9fb62c8  release-candidate/Modutalk-Android-17.5.10.apk' | sha256sum -c -
+          gradle -p android --no-daemon testSharingPreviewUnitTest
+          for file in release-candidate/Modutalk-Android-17.5.9.apk "$apk"; do
+            "$signer" verify --print-certs "$file" | grep -Fx 'Signer #1 certificate SHA-256 digest: 2ac9518dd20995d5caf191522e81e5f18048ab3c956b196f825bf6020bea6b1a'
+          done
+          "$aapt" dump badging "$apk" > /tmp/modutalk-apk-badging
+          grep -F "package: name='kr.memotalk.app.sharingpreview5.syncfix' versionCode='35' versionName='17.5.10'" /tmp/modutalk-apk-badging
+          python tests/check-android-package.py "$apk"
+          cp "$apk" android-stage/Modutalk-Android-17.5.10.apk
+          echo 'matching=true' >> "$GITHUB_OUTPUT"
       - name: Enable disposable emulator access
         if: steps.package.outputs.matching == 'true'
         run: |
