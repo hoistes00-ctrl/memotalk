@@ -294,7 +294,7 @@ body{position:relative;margin:0}
 .btns .ok.danger{background:var(--danger);color:#fff}
 
 /* study */
-.sheet.study-sheet{max-width:560px}
+.sheet.study-sheet{max-width:560px;max-height:92vh;max-height:92dvh;overflow:auto}
 .study-modes .item{align-items:flex-start}
 .study-modes .item span{display:flex;flex-direction:column;gap:2px}
 .study-modes small,.study-missed small{display:block;font-size:12.5px;color:var(--ink-3);font-weight:400}
@@ -318,6 +318,14 @@ body{position:relative;margin:0}
 .study-verdict.ok{color:var(--ink)!important}
 .study-verdict.bad{color:var(--danger)!important}
 .study-score{font-size:15px!important}.study-score b{font-size:28px;color:var(--ink)}
+.study-h3{font-size:14px;font-weight:600;margin:14px 8px 6px}
+.study-rooms{max-height:30vh;overflow:auto;margin:0 8px 12px;border:1px solid var(--line);border-radius:12px;padding:4px 0}
+.study-rooms label{display:flex;align-items:center;gap:10px;padding:9px 12px;font-size:14.5px;min-height:44px}
+.study-rooms label span{min-width:0;overflow-wrap:anywhere}
+.study-source{font-size:12.5px!important;color:var(--ink-3)!important;margin-top:-8px!important}
+.study-memo{margin-top:12px;font-size:13.5px;color:var(--ink-2)}.study-memo summary{cursor:pointer;color:var(--ink-3)}.study-memo div{margin-top:6px;white-space:pre-wrap}
+.study-front{font-weight:500}
+.study-wait{font-size:15px!important}
 .study-missed{max-height:40vh;overflow:auto;margin-bottom:10px}
 .study-missed .item span{display:flex;flex-direction:column;gap:2px;font-size:14.5px}
 
@@ -3666,13 +3674,20 @@ let gTimer = null;
 $('#gsearch-input').addEventListener('input', e => { if(roomSelectMode)stopRoomSelection(); clearTimeout(gTimer); gTimer = setTimeout(() => { S.gq = e.target.value.trim(); renderList(); }, tuning.globalSearch); });
 let gLoading = null;
 /* ---------- study (메모로 학습) ---------- */
-// Study progress stays on this device; memos themselves are never changed.
-const STUDY_KEY='memotalk.study.v1', STUDY_DAY=86400000, STUDY_SESSION=20;
+// Study progress, settings and AI-made questions stay on this device; memos themselves are never changed.
+const STUDY_KEY='memotalk.study.v1', STUDY_EXCLUDE_KEY='memotalk.study.excluded', STUDY_AI_KEY='memotalk.study.ai', STUDY_AI_CACHE_KEY='memotalk.study.aiCache.v1';
+const STUDY_DAY=86400000, STUDY_SESSION=20, STUDY_AI_BATCH=10, STUDY_AI_ROUNDS=3, STUDY_LONG_MEMO=160;
 const STUDY_INTERVALS=[0,1,3,7,16,35];
+const STUDY_AI_MODELS=[['claude-opus-5-5','Claude Opus 5.5 · 가장 정확함'],['claude-sonnet-5-5','Claude Sonnet 5.5 · 정확도와 비용 균형'],['claude-haiku-5-5','Claude Haiku 5.5 · 가장 저렴함']];
+const STUDY_AI_FALLBACK_MODELS=new Set(['claude-opus-5-5','claude-sonnet-5-5']);
 const STUDY_JOSA=['에서부터','으로부터','에게서','한테서','이라는','이라고','에서는','에서도','으로는','으로서','으로써','부터는','까지는','에서','에게','한테','께서','으로','이나','이며','이고','이다','이란','라는','라고','처럼','보다','부터','까지','마다','조차','밖에','에는','에도','와는','과는','하고','이랑','을','를','이','가','은','는','의','에','로','와','과','도','만','랑','나','란','며','고','요','다'];
-const STUDY_STOP=new Set(['그리고','그러나','하지만','그래서','그런데','또한','그것','이것','저것','우리','나는','내가','너무','정말','진짜','오늘','내일','어제','있다','없다','하다','한다','했다','된다','되다','같다','같은','이런','저런','그런','어떤','모든','때문','위해','대한','통해','경우','정도','부분','사람','생각','the','and','for','with','that','this','from','are','was','were','have','has','not','but','you','your']);
-function loadStudyState(){try{const v=JSON.parse(localStorage.getItem(STUDY_KEY)||'{}');return v&&typeof v==='object'&&!Array.isArray(v)?v:{};}catch(_){return {};}}
-function saveStudyState(st){try{localStorage.setItem(STUDY_KEY,JSON.stringify(st));}catch(_){toast('학습 기록을 저장할 공간이 부족해요.');}}
+const STUDY_STOP=new Set(['그리고','그러나','하지만','그래서','그런데','또한','그것','이것','저것','우리','나는','내가','너무','정말','진짜','오늘','내일','어제','있다','없다','하다','한다','했다','된다','되다','같다','같은','이런','저런','그런','어떤','모든','때문','위해','대한','통해','경우','정도','부분','사람','생각','the','and','for','with','that','this','from','are','was','were','have','has','not','but','you','your','http','https','www','com']);
+function studyLoad(key,fallback){try{const v=JSON.parse(localStorage.getItem(key)||'null');return v&&typeof v==='object'?v:fallback;}catch(_){return fallback;}}
+function studySave(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true;}catch(_){toast('학습 기록을 저장할 공간이 부족해요.');return false;}}
+function loadStudyState(){const v=studyLoad(STUDY_KEY,{});return Array.isArray(v)?{}:v;}
+function saveStudyState(st){studySave(STUDY_KEY,st);}
+function studyExcluded(){const v=studyLoad(STUDY_EXCLUDE_KEY,[]);return new Set(Array.isArray(v)?v:[]);}
+function studyAiSettings(){const v=studyLoad(STUDY_AI_KEY,{});return {enabled:!!v.enabled&&typeof v.key==='string'&&v.key.length>10,key:typeof v.key==='string'?v.key:'',model:STUDY_AI_MODELS.some(m=>m[0]===v.model)?v.model:STUDY_AI_MODELS[0][0]};}
 function studyStem(word){
   if(!/[가-힣]$/.test(word))return word;
   for(const j of STUDY_JOSA)if(word.length-j.length>=2&&word.endsWith(j))return word.slice(0,-j.length);
@@ -3683,12 +3698,15 @@ function studyMarked(text){
   while((m=re.exec(text)))out.push((m[1]||m[2]||m[3]).trim());
   return out.filter(Boolean);
 }
+// Links are never quiz material: drop them before anything else looks at the text.
+function studyStripLinks(text){return String(text||'').replace(URL_RE,' ').replace(/[ \t]{2,}/g,' ');}
+function studyPlainText(text){return studyStripLinks(text).replace(/\*\*([^*\n]+)\*\*/g,'$1').replace(/\[\[([^\]\n]+)\]\]/g,'$1').replace(/\{\{([^}\n]+)\}\}/g,'$1').split('\n').map(s=>s.trim()).join('\n').replace(/\n{2,}/g,'\n').trim();}
 // Picks the words worth hiding: marked words first, otherwise longer, rarer words.
 function studyKeywords(text,docFreq){
-  const marked=studyMarked(text);
+  const marked=studyMarked(studyStripLinks(text));
   if(marked.length)return [...new Set(marked)];
   const seen=new Map();
-  for(const raw of text.split(/[^\p{L}\p{N}]+/u)){
+  for(const raw of studyPlainText(text).split(/[^\p{L}\p{N}]+/u)){
     if(!raw)continue;
     const w=studyStem(raw), key=w.toLowerCase();
     if(w.length<2||STUDY_STOP.has(key)||/^\d$/.test(w))continue;
@@ -3699,43 +3717,48 @@ function studyKeywords(text,docFreq){
   }
   return [...seen.values()].sort((a,b)=>b.score-a.score).map(x=>x.w);
 }
-function studyPlainText(text){return String(text||'').replace(/\*\*([^*\n]+)\*\*/g,'$1').replace(/\[\[([^\]\n]+)\]\]/g,'$1').replace(/\{\{([^}\n]+)\}\}/g,'$1').trim();}
-function studyCloze(text,answer){
-  const plain=studyPlainText(text);
-  const idx=plain.indexOf(answer);
+// Long memos show only the sentence that holds the blank.
+function studyCloze(plain,answer){
+  let context=plain;
+  if(plain.length>STUDY_LONG_MEMO){const unit=memoSentenceUnits(plain).find(s=>s.includes(answer));if(unit)context=unit;}
+  const idx=context.indexOf(answer);
   if(idx<0)return null;
-  const blank='\u0000';
-  return {before:plain.slice(0,idx),after:plain.slice(idx+answer.length),plain,blank};
+  return {before:context.slice(0,idx),after:context.slice(idx+answer.length),partial:context!==plain};
 }
 function studyNorm(s){return String(s||'').normalize('NFC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu,'');}
 function studyShuffle(list){const a=list.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
+function studyHash(text){let h=2166136261;for(let i=0;i<text.length;i++){h^=text.charCodeAt(i);h=Math.imul(h,16777619);}return (h>>>0).toString(36)+':'+text.length;}
 function buildStudyCards(groups){
   const docFreq=new Map(), base=[];
   for(const {room,msgs} of groups)for(const m of msgs||[]){
-    const text=String(m?.text||'').trim();
-    if(studyPlainText(text).length<6)continue;
-    base.push({room,m,text});
-    const words=new Set(text.split(/[^\p{L}\p{N}]+/u).map(w=>studyStem(w).toLowerCase()).filter(w=>w.length>=2));
+    const text=String(m?.text||'').trim(), plain=studyPlainText(text);
+    if(plain.length<6)continue;
+    base.push({room,m,text,plain});
+    const words=new Set(plain.split(/[^\p{L}\p{N}]+/u).map(w=>studyStem(w).toLowerCase()).filter(w=>w.length>=2));
     words.forEach(w=>docFreq.set(w,(docFreq.get(w)||0)+1));
   }
   const cards=[];
-  for(const {room,m,text} of base){
-    const lines=studyPlainText(text).split(/\n+/).map(s=>s.trim()).filter(Boolean);
-    const keywords=studyKeywords(text,docFreq).filter(k=>studyPlainText(text).includes(k));
-    const card={id:m.id,roomId:room.id,roomName:room.name,text,plain:studyPlainText(text),keywords};
-    if(lines.length>1&&lines[0].length<=80){card.front=lines[0];card.back=lines.slice(1).join('\n');}
-    if(card.front||keywords.length)cards.push(card);
+  for(const {room,m,text,plain} of base){
+    const lines=plain.split('\n').filter(Boolean);
+    const marked=studyMarked(studyStripLinks(text)).length>0;
+    const keywords=studyKeywords(text,docFreq).filter(k=>plain.includes(k));
+    // Short-line lists (shopping lists, to-dos) make poor questions unless words are marked.
+    const list=lines.length>=3&&lines.every(l=>l.length<=20)&&!marked;
+    const card={id:m.id,roomId:room.id,roomName:room.name,text,plain,keywords,hash:studyHash(plain)};
+    if(!list&&lines.length>1&&lines[0].length<=80){card.front=lines[0];card.back=lines.slice(1).join('\n');}
+    card.ruleOk=!list&&!!(card.front||keywords.length);
+    cards.push(card);
   }
   return cards;
 }
-function pickStudySession(cards,state,{all=false}={}){
+function pickStudySession(cards,state,{all=false,limit=STUDY_SESSION}={}){
   const now=Date.now();
   const due=[],fresh=[],later=[];
   for(const c of cards){const s=state[c.id];if(!s)fresh.push(c);else if((s.due||0)<=now)due.push(c);else later.push(c);}
   due.sort((a,b)=>(state[a.id].due||0)-(state[b.id].due||0));
   const picked=[...due,...studyShuffle(fresh)];
   if(all)picked.push(...studyShuffle(later));
-  return {cards:picked.slice(0,STUDY_SESSION),due:due.length,fresh:fresh.length,later:later.length};
+  return {cards:picked.slice(0,limit),rest:picked.slice(limit),due:due.length,fresh:fresh.length,later:later.length};
 }
 function gradeStudyCard(state,id,result){
   const prev=state[id]||{box:0,seen:0,right:0};
@@ -3744,18 +3767,93 @@ function gradeStudyCard(state,id,result){
   state[id]={box,seen:(prev.seen||0)+1,right:(prev.right||0)+(result==='again'?0:1),due:Date.now()+wait,last:Date.now()};
   return state[id];
 }
-function studyQuestion(card,mode,pool,backs=[]){
+/* AI-made questions: only memos in the chosen scope are sent, text only, and results are cached per memo text. */
+const STUDY_AI_SCHEMA={type:'object',additionalProperties:false,required:['items'],properties:{items:{type:'array',items:{type:'object',additionalProperties:false,required:['id','study','questions'],properties:{
+  id:{type:'string'},study:{type:'boolean'},
+  questions:{type:'array',items:{type:'object',additionalProperties:false,required:['question','answer','wrong'],properties:{question:{type:'string'},answer:{type:'string'},wrong:{type:'array',items:{type:'string'}}}}}}}}}};
+const STUDY_AI_SYSTEM='You write study questions from a person\'s own notes (memos) so they can review what they wrote down. '+
+  'For each memo decide whether it holds learnable knowledge (facts, definitions, vocabulary, concepts, procedures, quotes worth remembering). '+
+  'Set study=false with no questions for memos that are not study material: shopping or to-do lists, schedules, passwords or account details, links alone, diary entries, greetings, and private notes about people. '+
+  'For study memos write 1 to 3 questions, more only for long memos with several separate points. Each question must be answerable from that memo alone and test its main points, not trivia like dates of writing. '+
+  'The answer is a short phrase (ideally 1 to 6 words) copied or closely paraphrased from the memo. wrong holds 3 plausible but clearly wrong answers of the same kind and similar length. '+
+  'Write questions and answers in the language of the memo. Never invent facts that are not in the memo. Return every memo id you were given exactly once.';
+function studyAiCache(){return studyLoad(STUDY_AI_CACHE_KEY,{});}
+function studyAiCleanQuestions(list){
+  const out=[];
+  for(const q of Array.isArray(list)?list:[]){
+    const question=String(q?.question||'').trim().slice(0,400), answer=String(q?.answer||'').trim().slice(0,160);
+    if(!question||!answer)continue;
+    const wrong=[...new Set((Array.isArray(q.wrong)?q.wrong:[]).map(w=>String(w||'').trim().slice(0,160)).filter(w=>w&&studyNorm(w)!==studyNorm(answer)))].slice(0,3);
+    out.push({question,answer,wrong});
+  }
+  return out.slice(0,5);
+}
+async function studyAiRequest(settings,batch){
+  const body={model:settings.model,max_tokens:16000,output_config:{effort:'low',format:{type:'json_schema',schema:STUDY_AI_SCHEMA}},system:STUDY_AI_SYSTEM,
+    messages:[{role:'user',content:'Memos (JSON):\n'+JSON.stringify(batch.map(c=>({id:c.id,room:c.roomName,text:c.plain})))}]};
+  const headers={'content-type':'application/json','x-api-key':settings.key,'anthropic-version':'2026-10-21','anthropic-dangerous-direct-browser-access':'true'};
+  if(STUDY_AI_FALLBACK_MODELS.has(settings.model)){headers['anthropic-beta']='server-side-fallback-2026-07-01';body.fallbacks='default';}
+  let res;
+  try{res=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers,body:JSON.stringify(body)});}
+  catch(_){throw new Error('network');}
+  if(!res.ok){
+    let detail='';try{detail=(await res.json())?.error?.message||'';}catch(_){}
+    const err=new Error(res.status===401||res.status===403?'auth':res.status===429?'rate':res.status===529||res.status>=500?'busy':'bad');err.detail=detail;throw err;
+  }
+  const data=await res.json();
+  if(data.stop_reason==='refusal')throw new Error('refusal');
+  const text=(data.content||[]).filter(b=>b.type==='text').map(b=>b.text).join('');
+  let parsed;try{parsed=JSON.parse(text);}catch(_){throw new Error(data.stop_reason==='max_tokens'?'long':'format');}
+  return Array.isArray(parsed?.items)?parsed.items:[];
+}
+function studyAiErrorText(e){
+  return {auth:'API 키가 맞지 않거나 권한이 없어요. 학습 설정에서 키를 확인해 주세요.',rate:'AI 사용 한도에 걸렸어요. 잠시 뒤 다시 해 보세요.',busy:'AI 서버가 바빠요. 잠시 뒤 다시 해 보세요.',network:'인터넷에 연결되지 않아 AI를 쓸 수 없어요.',refusal:'AI가 이 메모들로는 문제를 만들지 않았어요.'}[e?.message]||('AI 문제를 만들지 못했어요.'+(e?.detail?' ('+e.detail.slice(0,80)+')':''));
+}
+// Makes sure each card has AI questions; returns an error message when the AI could not be used.
+async function studyAiPrepare(cards,settings,onProgress){
+  const cache=studyAiCache();
+  const todo=cards.filter(c=>cache[c.id]?.h!==c.hash);
+  let done=0,error=null;
+  for(let i=0;i<todo.length;i+=STUDY_AI_BATCH){
+    const batch=todo.slice(i,i+STUDY_AI_BATCH);
+    onProgress?.(done,todo.length);
+    try{
+      const items=await studyAiRequest(settings,batch);
+      const byId=new Map(items.map(it=>[String(it?.id),it]));
+      for(const c of batch){
+        const it=byId.get(c.id);if(!it)continue;
+        const questions=studyAiCleanQuestions(it.questions);
+        cache[c.id]={h:c.hash,study:!!it.study&&questions.length>0,qa:questions,model:settings.model,at:Date.now()};
+      }
+    }catch(e){error=studyAiErrorText(e);break;}
+    done+=batch.length;
+  }
+  // Forget questions for memos that no longer exist in any loaded room.
+  const live=new Set(Object.values(S.gcache||{}).flat().map(m=>m?.id));
+  if(live.size)for(const id of Object.keys(cache))if(!live.has(id))delete cache[id];
+  studySave(STUDY_AI_CACHE_KEY,cache);
+  onProgress?.(todo.length,todo.length);
+  return {cache,error};
+}
+function studyQuestion(card,mode,pool,backs=[],ai=null){
+  if(ai?.study&&ai.qa.length){
+    const qa=ai.qa[Math.floor(Math.random()*ai.qa.length)];
+    if(mode==='choice'&&qa.wrong.length>=2)return {kind:'choice',prompt:qa.question,answer:qa.answer,options:studyShuffle([qa.answer,...qa.wrong]),ai:true};
+    if(mode==='type')return {kind:'type',prompt:qa.question,answer:qa.answer,ai:true};
+    return {kind:'flip',prompt:qa.question,answer:qa.answer,ai:true};
+  }
   if(card.front&&mode==='choice'){
     const others=studyShuffle(backs.filter(b=>studyNorm(b)!==studyNorm(card.back))).slice(0,3);
     if(others.length>=2)return {kind:'choice',prompt:card.front,answer:card.back,options:studyShuffle([card.back,...others])};
   }
   if(mode==='flip'||card.front||!card.keywords.length){
     if(card.front)return {kind:'flip',prompt:card.front,answer:card.back};
-    const answer=card.keywords[0];const cz=studyCloze(card.text,answer);
+    if(!card.keywords.length)return null;
+    const answer=card.keywords[0];const cz=studyCloze(card.plain,answer);
     return cz?{kind:'flip',cloze:cz,answer}:null;
   }
   const answer=card.keywords[Math.floor(Math.random()*Math.min(3,card.keywords.length))];
-  const cz=studyCloze(card.text,answer);
+  const cz=studyCloze(card.plain,answer);
   if(!cz)return null;
   if(mode==='choice'){
     const others=[...new Set(pool.filter(w=>studyNorm(w)!==studyNorm(answer)&&!card.plain.includes(w)))];
@@ -3764,54 +3862,114 @@ function studyQuestion(card,mode,pool,backs=[]){
   }
   return {kind:'type',cloze:cz,answer};
 }
+function studyAnswerMatches(given,answer){
+  const a=studyNorm(answer),g=studyNorm(given);
+  if(!g)return false;
+  if(g===a||studyNorm(studyStem(given))===a)return true;
+  // Multi-word answers: accept when every word of the answer is present (word order and particles may differ).
+  const words=String(answer).split(/[^\p{L}\p{N}]+/u).map(w=>studyNorm(studyStem(w))).filter(w=>w.length>=1);
+  return words.length>1&&words.every(w=>g.includes(w));
+}
 async function studyGroups(roomIds){
   const all=await ensureAllMsgs();
   return roomIds.map(id=>S.rooms.find(r=>r.id===id)).filter(Boolean).map(room=>({room,msgs:all[room.id]||[]}));
 }
 function chooseStudyScope(){
-  const tags=allTags();
-  const rooms=S.rooms;
+  const excluded=studyExcluded();
+  const rooms=S.rooms.filter(r=>!excluded.has(r.id));
   const items=[];
   if(S.cur&&curRoom())items.push({icon:'study',label:'지금 연 메모방: '+curRoom().name,run:()=>openStudy([S.cur],curRoom().name)});
-  items.push({icon:'study',label:'모든 메모방',run:()=>openStudy(rooms.map(r=>r.id),'모든 메모방')});
-  for(const t of tags)items.push({icon:'study',label:'#'+t.name+' 라벨 메모방 '+t.n+'개',run:()=>openStudy(rooms.filter(r=>roomTags(r).some(x=>x.toLowerCase()===t.name.toLowerCase())).map(r=>r.id),'#'+t.name)});
-  menu('무엇으로 학습할까요?',items,'메모를 빈칸·객관식·암기 카드로 바꿔 복습해요. 메모 내용은 바뀌지 않아요. **단어**나 [[단어]]로 감싸 두면 그 단어를 문제로 내요.');
+  items.push({icon:'study',label:'모든 메모방'+(excluded.size?` (제외한 ${excluded.size}개 빼고)`:''),run:()=>openStudy(rooms.map(r=>r.id),'모든 메모방')});
+  for(const t of allTags()){
+    const ids=rooms.filter(r=>roomTags(r).some(x=>x.toLowerCase()===t.name.toLowerCase())).map(r=>r.id);
+    if(ids.length)items.push({icon:'study',label:'#'+t.name+' 라벨 메모방 '+ids.length+'개',run:()=>openStudy(ids,'#'+t.name)});
+  }
+  items.push({icon:'study',label:'학습 설정 · AI 문제 · 뺄 메모방',run:showStudySettings});
+  menu('무엇으로 학습할까요?',items,'메모를 객관식·빈칸·암기 카드로 바꿔 복습해요. 메모 내용은 바뀌지 않아요.');
+}
+function showStudySettings(){
+  const ai=studyAiSettings(), excluded=studyExcluded();
+  const rooms=sortedRooms();
+  const sheet=openScrim(`<h2>학습 설정</h2>`+
+    `<h3 class="study-h3">AI로 문제 만들기</h3>`+
+    `<label class="study-all"><input type="checkbox" id="study-ai-on"${ai.enabled?' checked':''}> Claude가 메모를 읽고 문제를 만들어요</label>`+
+    `<input class="field" id="study-ai-key" type="password" autocomplete="off" placeholder="Anthropic API 키 (sk-ant-…)" aria-label="Anthropic API 키" value="${esc(ai.key)}">`+
+    `<select class="field" id="study-ai-model" aria-label="AI 모델">${STUDY_AI_MODELS.map(([id,label])=>`<option value="${id}"${id===ai.model?' selected':''}>${esc(label)}</option>`).join('')}</select>`+
+    `<p class="note">켜면 학습을 시작할 때 고른 범위의 메모 글이 Anthropic으로 보내져요. 사진은 보내지 않고, 링크는 지우고 보내요. 만든 문제는 이 기기에 저장해 두고 메모가 바뀔 때만 다시 만들어요. 쓴 만큼 API 요금이 나가요. 키는 이 기기에만 저장돼요. AI를 쓸 수 없을 때는 규칙 방식으로 문제를 만들어요.</p>`+
+    `<h3 class="study-h3">학습에서 뺄 메모방</h3><p class="note">체크한 방은 '모든 메모방'과 라벨 학습에서 빠지고 AI에도 보내지 않아요.</p>`+
+    `<div class="study-rooms">${rooms.map(r=>`<label><input type="checkbox" data-ex="${esc(r.id)}"${excluded.has(r.id)?' checked':''}> <span>${esc(r.name)}</span></label>`).join('')||'<p>메모방이 없어요.</p>'}</div>`+
+    `<div class="btns"><button class="ghost" data-clear-ai>AI 문제 지우기</button><button class="ghost" data-close>취소</button><button class="ok" data-save>저장</button></div>`);
+  sheet.classList.add('study-sheet');
+  sheet.querySelector('[data-close]').addEventListener('click',closeSheet);
+  sheet.querySelector('[data-clear-ai]').addEventListener('click',()=>{studySave(STUDY_AI_CACHE_KEY,{});toast('저장해 둔 AI 문제를 지웠어요. 다음 학습 때 새로 만들어요.');});
+  sheet.querySelector('[data-save]').addEventListener('click',()=>{
+    const key=sheet.querySelector('#study-ai-key').value.trim(), on=sheet.querySelector('#study-ai-on').checked;
+    if(on&&key.length<=10){toast('AI를 켜려면 API 키를 넣어 주세요.');sheet.querySelector('#study-ai-key').focus();return;}
+    studySave(STUDY_AI_KEY,{enabled:on,key,model:sheet.querySelector('#study-ai-model').value});
+    studySave(STUDY_EXCLUDE_KEY,[...sheet.querySelectorAll('[data-ex]')].filter(b=>b.checked).map(b=>b.dataset.ex));
+    closeSheet();toast('학습 설정을 저장했어요.');
+  });
+  sheet.querySelector('#study-ai-on').focus();
 }
 async function openStudy(roomIds,label){
   if(!roomIds.length){toast('학습할 메모방이 없어요.');return;}
   let groups;
   try{groups=await studyGroups(roomIds);}catch(_){toast('메모를 불러오지 못했어요.');return;}
-  const cards=buildStudyCards(groups);
-  if(!cards.length){toast('학습에 쓸 만한 글 메모가 없어요. 사진만 있거나 너무 짧은 메모는 빼요.');return;}
+  const ai=studyAiSettings();
+  const all=buildStudyCards(groups);
+  const aiCache=ai.enabled?studyAiCache():{};
+  // AI decides for itself; without AI only cards the rules can ask about are used. Memos the AI marked as non-study are left out.
+  const cards=all.filter(c=>ai.enabled?!(aiCache[c.id]?.h===c.hash&&!aiCache[c.id].study):c.ruleOk);
+  if(!cards.length){toast('학습에 쓸 만한 글 메모가 없어요. 사진만 있거나 너무 짧은 메모, 링크·목록만 있는 메모는 빼요.');return;}
   const state=loadStudyState();
   const info=pickStudySession(cards,state);
   const sheet=openScrim(`<h2>학습 · ${esc(label)}</h2><p>메모 ${cards.length}개 · 복습할 때 ${info.due}개 · 새 메모 ${info.fresh}개${info.later?` · 나중에 복습 ${info.later}개`:''}</p>`+
+    `<p class="study-source">${ai.enabled?'AI(Claude)가 만든 문제로 학습해요':'규칙으로 만든 문제로 학습해요 · 학습 설정에서 AI를 켤 수 있어요'}</p>`+
     `<div class="study-modes">`+
-    `<button class="item" data-mode="choice">${I.study}<span><b>객관식</b><small>빈칸에 맞는 단어를 4개 중에서 골라요</small></span></button>`+
-    `<button class="item" data-mode="type">${I.edit}<span><b>빈칸 채우기</b><small>가려진 단어를 직접 적어요</small></span></button>`+
+    `<button class="item" data-mode="choice">${I.study}<span><b>객관식</b><small>보기 4개 중에서 정답을 골라요</small></span></button>`+
+    `<button class="item" data-mode="type">${I.edit}<span><b>주관식 · 빈칸 채우기</b><small>답을 직접 적어요</small></span></button>`+
     `<button class="item" data-mode="flip">${I.copy}<span><b>암기 카드</b><small>떠올려 본 뒤 뒤집어서 스스로 채점해요</small></span></button>`+
     `</div><label class="study-all"><input type="checkbox" id="study-all"${info.due+info.fresh?'':' checked'}> 복습 날짜가 안 된 메모도 포함</label>`+
     `<p class="note">맞히면 다음 복습이 1일 → 3일 → 7일 → 16일 → 35일 뒤로 늘어나고, 틀리면 곧 다시 나와요. 기록은 이 기기에만 저장돼요.</p>`+
-    `<div class="btns"><button class="ghost" data-reset>기록 초기화</button><button class="ghost" data-close>닫기</button></div>`);
+    `<div class="btns"><button class="ghost" data-settings>설정</button><button class="ghost" data-reset>기록 초기화</button><button class="ghost" data-close>닫기</button></div>`);
   sheet.querySelector('[data-close]').addEventListener('click',closeSheet);
+  sheet.querySelector('[data-settings]').addEventListener('click',showStudySettings);
   sheet.querySelector('[data-reset]').addEventListener('click',async()=>{
     closeSheet();
     if(!await ask({title:'학습 기록 초기화',body:`${label}의 학습 기록(복습 날짜·정답 수)을 지울까요? 메모는 그대로 남아요.`,ok:'기록 지우기',danger:true}))return;
-    const st=loadStudyState();cards.forEach(c=>delete st[c.id]);saveStudyState(st);toast('학습 기록을 지웠어요.');
+    const st=loadStudyState();all.forEach(c=>delete st[c.id]);saveStudyState(st);toast('학습 기록을 지웠어요.');
   });
-  sheet.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>{
-    const all=sheet.querySelector('#study-all').checked;
-    const picked=pickStudySession(cards,loadStudyState(),{all});
-    if(!picked.cards.length){toast('지금 복습할 메모가 없어요. "복습 날짜가 안 된 메모도 포함"을 켜 보세요.');return;}
-    const pool=[...new Set(cards.flatMap(c=>c.keywords.slice(0,4)))];
-    const backs=[...new Set(cards.filter(c=>c.front).map(c=>c.back))];
-    runStudy({cards:picked.cards,mode:b.dataset.mode,pool,backs,label,roomIds});
-  }));
+  sheet.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>startStudy({cards,label,roomIds,mode:b.dataset.mode,all:sheet.querySelector('#study-all').checked,ai})));
   sheet.querySelector('[data-mode]')?.focus();
+}
+async function startStudy({cards,label,roomIds,mode,all,ai}){
+  let picked=pickStudySession(cards,loadStudyState(),{all});
+  if(!picked.cards.length){toast('지금 복습할 메모가 없어요. "복습 날짜가 안 된 메모도 포함"을 켜 보세요.');return;}
+  let session=picked.cards, aiCache={}, aiError=null;
+  if(ai.enabled){
+    const sheet=openScrim(`<h2>AI가 문제를 만드는 중</h2><p class="study-wait" aria-live="polite">메모를 읽고 있어요…</p><p class="note">처음 만드는 메모만 AI에 보내고, 이미 만든 문제는 저장된 것을 써요.</p>`);
+    sheetOpen.busy=true;
+    const progress=(d,t)=>{const el=sheet.querySelector('.study-wait');if(el)el.textContent=t?`메모 ${d} / ${t}개 읽음`:'저장해 둔 문제를 불러오는 중…';};
+    let rest=picked.rest;session=[];
+    for(let round=0;round<STUDY_AI_ROUNDS&&!aiError;round++){
+      const r=await studyAiPrepare(picked.cards,ai,progress);aiCache=r.cache;aiError=r.error;
+      session.push(...picked.cards.filter(c=>aiCache[c.id]?.h===c.hash?aiCache[c.id].study:c.ruleOk));
+      if(session.length>=STUDY_SESSION||!rest.length)break;
+      picked={cards:rest.slice(0,STUDY_SESSION-session.length),rest:rest.slice(STUDY_SESSION-session.length)};
+    }
+    if(aiError)session.push(...picked.rest.filter(c=>c.ruleOk&&!session.includes(c)).slice(0,Math.max(0,STUDY_SESSION-session.length)));
+    sheetOpen.busy=false;closeSheet();
+    session=session.slice(0,STUDY_SESSION);
+    if(aiError)toast(aiError+' 이번에는 규칙으로 만든 문제도 섞어서 내요.');
+    if(!session.length){toast('AI가 고른 학습용 메모가 없어요. 목록·일정·링크 같은 메모는 문제로 만들지 않아요.');return;}
+  }
+  const pool=[...new Set(cards.flatMap(c=>c.keywords.slice(0,4)))];
+  const backs=[...new Set(cards.filter(c=>c.front).map(c=>c.back))];
+  runStudy({cards:session,mode,pool,backs,label,roomIds,aiCache});
 }
 function studyClozeHtml(cz,revealed){
   const hole=revealed?`<mark class="study-answer">${esc(revealed)}</mark>`:'<span class="study-blank" aria-label="빈칸">\u3000\u3000\u3000</span>';
-  return `${esc(cz.before)}${hole}${esc(cz.after)}`;
+  return `${cz.partial?'…':''}${esc(cz.before)}${hole}${esc(cz.after)}${cz.partial?'…':''}`;
 }
 function runStudy(session){
   const {cards,mode,pool,label}=session;
@@ -3820,19 +3978,20 @@ function runStudy(session){
   const next=()=>{i++;if(i<cards.length)show();else finish();};
   const record=(card,result,given)=>{gradeStudyCard(state,card.id,result);saveStudyState(state);results.push({card,result,given});};
   const show=()=>{
-    const card=cards[i];const q=studyQuestion(card,mode,pool,session.backs);
+    const card=cards[i];const q=studyQuestion(card,mode,pool,session.backs,session.aiCache?.[card.id]?.h===card.hash?session.aiCache[card.id]:null);
     if(!q){next();return;}
-    const head=`<h2>${esc(label)} · ${i+1}/${cards.length}</h2><div class="study-progress" aria-hidden="true"><i style="width:${Math.round(i/cards.length*100)}%"></i></div><p class="study-room">${esc(card.roomName)}</p>`;
+    const head=`<h2>${esc(label)} · ${i+1}/${cards.length}</h2><div class="study-progress" aria-hidden="true"><i style="width:${Math.round(i/cards.length*100)}%"></i></div><p class="study-room">${esc(card.roomName)}${q.ai?' · AI 문제':''}</p>`;
     const body=q.cloze?studyClozeHtml(q.cloze):`<div class="study-front">${esc(q.prompt)}</div>`;
     let controls='';
     if(q.kind==='choice')controls=`<div class="study-options${q.options.some(o=>o.length>14)?' long':''}">${q.options.map((o,k)=>`<button type="button" data-opt="${k}">${esc(o)}</button>`).join('')}</div>`;
-    else if(q.kind==='type')controls=`<form class="study-type"><input class="field" id="study-input" autocomplete="off" placeholder="빈칸에 들어갈 말" aria-label="빈칸에 들어갈 말"><div class="btns"><button type="button" class="ghost" data-skip>모르겠어요</button><button type="submit" class="ok">확인</button></div></form>`;
+    else if(q.kind==='type')controls=`<form class="study-type"><input class="field" id="study-input" autocomplete="off" placeholder="${q.cloze?'빈칸에 들어갈 말':'답'}" aria-label="${q.cloze?'빈칸에 들어갈 말':'답'}"><div class="btns"><button type="button" class="ghost" data-skip>모르겠어요</button><button type="submit" class="ok">확인</button></div></form>`;
     else controls=`<div class="btns"><button type="button" class="ghost" data-stop>그만하기</button><button type="button" class="ok" data-flip>답 보기</button></div>`;
     const sheet=openScrim(`${head}<div class="study-card" aria-live="polite">${body}</div><div class="study-controls">${controls}</div>`,null);
     sheet.classList.add('study-sheet');
     const controlsEl=sheet.querySelector('.study-controls'), cardEl=sheet.querySelector('.study-card');
+    const memoNote=q.ai||q.cloze?.partial?`<details class="study-memo"><summary>메모 원문 보기</summary><div>${esc(card.plain)}</div></details>`:'';
     const reveal=(ok,given)=>{
-      cardEl.innerHTML=q.cloze?studyClozeHtml(q.cloze,q.answer):`<div class="study-front">${esc(q.prompt)}</div><div class="study-back">${esc(q.answer)}</div>`;
+      cardEl.innerHTML=(q.cloze?studyClozeHtml(q.cloze,q.answer):`<div class="study-front">${esc(q.prompt)}</div><div class="study-back">${esc(q.answer)}</div>`)+memoNote;
       if(q.kind==='flip'){
         controlsEl.innerHTML=`<p class="note">얼마나 잘 떠올렸나요?</p><div class="study-grade"><button type="button" data-g="again">몰랐어요</button><button type="button" data-g="hard">헷갈렸어요</button><button type="button" data-g="good">알았어요</button></div>`;
         controlsEl.querySelectorAll('[data-g]').forEach(b=>b.addEventListener('click',()=>{record(card,b.dataset.g);next();}));
@@ -3850,7 +4009,7 @@ function runStudy(session){
       controlsEl.querySelector('[data-opt]').focus();
     }else if(q.kind==='type'){
       const f=controlsEl.querySelector('#study-input');
-      controlsEl.querySelector('form').addEventListener('submit',e=>{e.preventDefault();const given=f.value.trim();if(!given){f.focus();return;}const a=studyNorm(q.answer),g=studyNorm(given);reveal(g===a||(g.length>=2&&studyNorm(studyStem(given))===a),given);});
+      controlsEl.querySelector('form').addEventListener('submit',e=>{e.preventDefault();const given=f.value.trim();if(!given){f.focus();return;}reveal(studyAnswerMatches(given,q.answer),given);});
       controlsEl.querySelector('[data-skip]').addEventListener('click',()=>reveal(false,''));
       setTimeout(()=>f.focus(),tuning.focus);
     }else{
@@ -3864,7 +4023,7 @@ function runStudy(session){
     const right=results.filter(r=>r.result!=='again').length;
     const missed=results.filter(r=>r.result==='again');
     const sheet=openScrim(`<h2>학습 결과 · ${esc(label)}</h2><p class="study-score"><b>${right}</b> / ${results.length} 맞힘</p>`+
-      (missed.length?`<p>다시 볼 메모 ${missed.length}개 · 누르면 그 메모로 이동해요</p><div class="study-missed">${missed.map((r,k)=>`<button type="button" class="item" data-k="${k}"><span><small>${esc(r.card.roomName)}</small>${esc(r.card.plain.slice(0,80))}${r.card.plain.length>80?'…':''}</span></button>`).join('')}</div>`:'<p>모두 맞혔어요. 다음 복습 날짜에 다시 알려 드릴게요.</p>')+
+      (missed.length?`<p>다시 볼 메모 ${missed.length}개 · 누르면 그 메모로 이동해요</p><div class="study-missed">${missed.map((r,k)=>`<button type="button" class="item" data-k="${k}"><span><small>${esc(r.card.roomName)}</small>${esc(r.card.plain.slice(0,80))}${r.card.plain.length>80?'…':''}</span></button>`).join('')}</div>`:'<p>모두 맞혔어요. 다음 복습 날짜에 다시 나와요.</p>')+
       `<div class="btns"><button type="button" class="ghost" data-close>닫기</button><button type="button" class="ok" data-again>한 번 더</button></div>`);
     sheet.querySelector('[data-close]').addEventListener('click',closeSheet);
     sheet.querySelector('[data-again]').addEventListener('click',()=>openStudy(session.roomIds,label));
