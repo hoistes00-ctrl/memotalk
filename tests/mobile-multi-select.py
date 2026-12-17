@@ -47,7 +47,7 @@ def test_status(page):
     expect(detail).to_be_hidden()
     expect(toggle).to_have_attribute('aria-expanded','false')
     toggle.tap()
-    page.locator('header').first.tap()
+    page.locator('header h1').first.tap()
     expect(detail).to_be_hidden()
 
 def choose_during_refresh(page, context):

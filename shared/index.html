@@ -295,6 +295,34 @@ body{position:relative;margin:0}
 .btns .ok{background:var(--accent);color:var(--accent-ink)}
 .btns .ok.danger{background:var(--danger);color:#fff}
 
+/* study */
+.sheet.study-sheet{max-width:560px}
+.study-modes .item{align-items:flex-start}
+.study-modes .item span{display:flex;flex-direction:column;gap:2px}
+.study-modes small,.study-missed small{display:block;font-size:12.5px;color:var(--ink-3);font-weight:400}
+.study-all{display:flex;align-items:center;gap:8px;margin:6px 10px 4px;font-size:14px;color:var(--ink-2)}
+.study-progress{height:4px;margin:0 8px 10px;border-radius:2px;background:var(--surface-2);overflow:hidden}
+.study-progress i{display:block;height:100%;background:var(--accent)}
+.study-room{font-size:12.5px!important;color:var(--ink-3)!important;margin-bottom:6px!important}
+.study-card{margin:0 8px 14px;padding:16px;border-radius:14px;background:var(--surface-2);font-size:16.5px;line-height:1.6;white-space:pre-wrap;word-break:break-word;max-height:46vh;overflow:auto}
+.study-blank{display:inline-block;min-width:4em;border-bottom:2px solid var(--ink-2);margin:0 2px}
+.study-answer{background:var(--mark);color:var(--mark-ink);border-radius:4px;padding:0 3px;font-weight:600}
+.study-back{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.study-options{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:0 8px 4px}
+.study-options button{white-space:pre-line;overflow-wrap:anywhere}
+.study-options.long{grid-template-columns:1fr}.study-options.long button{text-align:left;font-weight:500}
+.study-options button,.study-grade button{padding:13px 10px;border-radius:12px;background:var(--surface-2);font-size:15.5px;font-weight:600;border:1px solid var(--line)}
+.study-options button:hover,.study-grade button:hover{border-color:var(--ink-3)}
+.study-grade{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:0 8px 4px}
+.study-grade [data-g="good"]{background:var(--accent);color:var(--accent-ink)}
+.study-type{padding:0 8px}
+.study-verdict{font-weight:600;font-size:15px!important}
+.study-verdict.ok{color:var(--ink)!important}
+.study-verdict.bad{color:var(--danger)!important}
+.study-score{font-size:15px!important}.study-score b{font-size:28px;color:var(--ink)}
+.study-missed{max-height:40vh;overflow:auto;margin-bottom:10px}
+.study-missed .item span{display:flex;flex-direction:column;gap:2px;font-size:14.5px}
+
 /* viewer */
 .viewer{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.92);display:grid;place-items:center;animation:fade var(--fade-duration)}
 .viewer img{max-width:100%;max-height:100%;object-fit:contain}
@@ -439,6 +467,7 @@ body{position:relative;margin:0}
       <h1>모두톡</h1>
       <button class="ibtn" id="btn-layout" aria-label="격자형 보기로 전환" title="목록/격자 보기"></button>
       <button class="ibtn" id="btn-gsearch" aria-label="전체 검색"></button>
+      <button class="ibtn" id="btn-study" type="button" aria-haspopup="dialog" aria-label="메모로 학습하기" title="메모로 학습하기 · 퀴즈와 암기 카드"></button>
       <button class="ibtn" id="btn-trash-shortcut" aria-label="휴지통 열기" title="휴지통 · 삭제 항목 복원"></button>
       <button class="ibtn" id="btn-room-sort" type="button" aria-label="메모방 날짜순 정렬" title="메모방 날짜순 정렬">⇅</button>
       <button class="ibtn" id="btn-more" aria-label="더보기"></button>
@@ -620,11 +649,12 @@ const I = {
   load: P('<path d="M12 15V4M7 9l5-5 5 5M5 20h14"/>'),
   html: P('<path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>'),
   folder: P('<path d="M3 6h7l2 2h9v11H3z"/>'),
+  study: P('<path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v15H5.5A1.5 1.5 0 0 0 4 20.5z"/><path d="M20 5.5A1.5 1.5 0 0 0 18.5 4H13v15h5.5a1.5 1.5 0 0 1 1.5 1.5z"/>'),
 };
 const $ = (s, r=document) => r.querySelector(s);
 document.querySelectorAll('[data-icon]').forEach(el => el.outerHTML = I[el.dataset.icon]);
 const setIcon = (id, name) => { $(id).innerHTML = I[name]; };
-setIcon('#btn-layout','folder'); setIcon('#btn-gsearch','search'); setIcon('#btn-trash-shortcut','trash'); setIcon('#btn-more','more');
+setIcon('#btn-layout','folder'); setIcon('#btn-gsearch','search'); setIcon('#btn-trash-shortcut','trash'); setIcon('#btn-study','study'); setIcon('#btn-more','more');
 setIcon('#gsearch-close','close'); setIcon('#btn-back','back'); setIcon('#btn-rsearch','search');
 setIcon('#btn-msg-layout','folder'); setIcon('#btn-rmenu','more'); setIcon('#rs-up','up'); setIcon('#rs-down','down'); setIcon('#rs-close','close');
 setIcon('#btn-attach','plus'); setIcon('#btn-send','send');
@@ -2334,6 +2364,7 @@ function roomMenu(id){
     {icon:'pin', label: r.pinned ? '상단 고정 해제' : '상단에 고정', run: () => backend.updateRoom(id, {pinned:!r.pinned}).catch(() => toast('바꾸지 못했어요.'))},
     {icon:'rename', label:'이름·라벨 편집', run: () => editRoom(id)},
     {icon:'folder',label:'메모방·백업에서 합치기 · 원본 보존',run:()=>openManualRoomMerge(id)},
+    {icon:'study',label:'이 방 메모로 학습하기',run:()=>openStudy([id],r.name)},
     {icon:'folder',label:'폴더로 이동',run:()=>moveRoom(id)},
     {icon:'save',label:'이 방 Markdown 묶음으로 저장',run:()=>exportTransfer([id])},
     {icon:'pdf', label:'PDF로 내보내기', run: () => exportPdf(id)},
@@ -2378,6 +2409,215 @@ $('#gsearch-close').addEventListener('click', () => { $('#gsearch').hidden = tru
 let gTimer = null;
 $('#gsearch-input').addEventListener('input', e => { if(roomSelectMode)stopRoomSelection(); clearTimeout(gTimer); gTimer = setTimeout(() => { S.gq = e.target.value.trim(); renderList(); }, tuning.globalSearch); });
 let gLoading = null;
+/* ---------- study (메모로 학습) ---------- */
+// Study progress stays on this device; memos themselves are never changed.
+const STUDY_KEY='memotalk.study.v1', STUDY_DAY=86400000, STUDY_SESSION=20;
+const STUDY_INTERVALS=[0,1,3,7,16,35];
+const STUDY_JOSA=['에서부터','으로부터','에게서','한테서','이라는','이라고','에서는','에서도','으로는','으로서','으로써','부터는','까지는','에서','에게','한테','께서','으로','이나','이며','이고','이다','이란','라는','라고','처럼','보다','부터','까지','마다','조차','밖에','에는','에도','와는','과는','하고','이랑','을','를','이','가','은','는','의','에','로','와','과','도','만','랑','나','란','며','고','요','다'];
+const STUDY_STOP=new Set(['그리고','그러나','하지만','그래서','그런데','또한','그것','이것','저것','우리','나는','내가','너무','정말','진짜','오늘','내일','어제','있다','없다','하다','한다','했다','된다','되다','같다','같은','이런','저런','그런','어떤','모든','때문','위해','대한','통해','경우','정도','부분','사람','생각','the','and','for','with','that','this','from','are','was','were','have','has','not','but','you','your']);
+function loadStudyState(){try{const v=JSON.parse(localStorage.getItem(STUDY_KEY)||'{}');return v&&typeof v==='object'&&!Array.isArray(v)?v:{};}catch(_){return {};}}
+function saveStudyState(st){try{localStorage.setItem(STUDY_KEY,JSON.stringify(st));}catch(_){toast('학습 기록을 저장할 공간이 부족해요.');}}
+function studyStem(word){
+  if(!/[가-힣]$/.test(word))return word;
+  for(const j of STUDY_JOSA)if(word.length-j.length>=2&&word.endsWith(j))return word.slice(0,-j.length);
+  return word;
+}
+function studyMarked(text){
+  const out=[], re=/\*\*([^*\n]{1,40})\*\*|\[\[([^\]\n]{1,40})\]\]|\{\{([^}\n]{1,40})\}\}/g;let m;
+  while((m=re.exec(text)))out.push((m[1]||m[2]||m[3]).trim());
+  return out.filter(Boolean);
+}
+// Picks the words worth hiding: marked words first, otherwise longer, rarer words.
+function studyKeywords(text,docFreq){
+  const marked=studyMarked(text);
+  if(marked.length)return [...new Set(marked)];
+  const seen=new Map();
+  for(const raw of text.split(/[^\p{L}\p{N}]+/u)){
+    if(!raw)continue;
+    const w=studyStem(raw), key=w.toLowerCase();
+    if(w.length<2||STUDY_STOP.has(key)||/^\d$/.test(w))continue;
+    if(/^[a-z]+$/i.test(w)&&w.length<4)continue;
+    if(seen.has(key))continue;
+    const df=docFreq?.get(key)||1;
+    seen.set(key,{w,score:Math.min(w.length,8)+(/\d/.test(w)?1.5:0)+(/[A-Z]/.test(w[0])?1:0)-Math.log2(df)});
+  }
+  return [...seen.values()].sort((a,b)=>b.score-a.score).map(x=>x.w);
+}
+function studyPlainText(text){return String(text||'').replace(/\*\*([^*\n]+)\*\*/g,'$1').replace(/\[\[([^\]\n]+)\]\]/g,'$1').replace(/\{\{([^}\n]+)\}\}/g,'$1').trim();}
+function studyCloze(text,answer){
+  const plain=studyPlainText(text);
+  const idx=plain.indexOf(answer);
+  if(idx<0)return null;
+  const blank='\u0000';
+  return {before:plain.slice(0,idx),after:plain.slice(idx+answer.length),plain,blank};
+}
+function studyNorm(s){return String(s||'').normalize('NFC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu,'');}
+function studyShuffle(list){const a=list.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
+function buildStudyCards(groups){
+  const docFreq=new Map(), base=[];
+  for(const {room,msgs} of groups)for(const m of msgs||[]){
+    const text=String(m?.text||'').trim();
+    if(studyPlainText(text).length<6)continue;
+    base.push({room,m,text});
+    const words=new Set(text.split(/[^\p{L}\p{N}]+/u).map(w=>studyStem(w).toLowerCase()).filter(w=>w.length>=2));
+    words.forEach(w=>docFreq.set(w,(docFreq.get(w)||0)+1));
+  }
+  const cards=[];
+  for(const {room,m,text} of base){
+    const lines=studyPlainText(text).split(/\n+/).map(s=>s.trim()).filter(Boolean);
+    const keywords=studyKeywords(text,docFreq).filter(k=>studyPlainText(text).includes(k));
+    const card={id:m.id,roomId:room.id,roomName:room.name,text,plain:studyPlainText(text),keywords};
+    if(lines.length>1&&lines[0].length<=80){card.front=lines[0];card.back=lines.slice(1).join('\n');}
+    if(card.front||keywords.length)cards.push(card);
+  }
+  return cards;
+}
+function pickStudySession(cards,state,{all=false}={}){
+  const now=Date.now();
+  const due=[],fresh=[],later=[];
+  for(const c of cards){const s=state[c.id];if(!s)fresh.push(c);else if((s.due||0)<=now)due.push(c);else later.push(c);}
+  due.sort((a,b)=>(state[a.id].due||0)-(state[b.id].due||0));
+  const picked=[...due,...studyShuffle(fresh)];
+  if(all)picked.push(...studyShuffle(later));
+  return {cards:picked.slice(0,STUDY_SESSION),due:due.length,fresh:fresh.length,later:later.length};
+}
+function gradeStudyCard(state,id,result){
+  const prev=state[id]||{box:0,seen:0,right:0};
+  const box=result==='good'?Math.min(prev.box+1,STUDY_INTERVALS.length-1):result==='hard'?Math.max(prev.box,1):0;
+  const wait=result==='again'?10*60*1000:STUDY_INTERVALS[box]*STUDY_DAY;
+  state[id]={box,seen:(prev.seen||0)+1,right:(prev.right||0)+(result==='again'?0:1),due:Date.now()+wait,last:Date.now()};
+  return state[id];
+}
+function studyQuestion(card,mode,pool,backs=[]){
+  if(card.front&&mode==='choice'){
+    const others=studyShuffle(backs.filter(b=>studyNorm(b)!==studyNorm(card.back))).slice(0,3);
+    if(others.length>=2)return {kind:'choice',prompt:card.front,answer:card.back,options:studyShuffle([card.back,...others])};
+  }
+  if(mode==='flip'||card.front||!card.keywords.length){
+    if(card.front)return {kind:'flip',prompt:card.front,answer:card.back};
+    const answer=card.keywords[0];const cz=studyCloze(card.text,answer);
+    return cz?{kind:'flip',cloze:cz,answer}:null;
+  }
+  const answer=card.keywords[Math.floor(Math.random()*Math.min(3,card.keywords.length))];
+  const cz=studyCloze(card.text,answer);
+  if(!cz)return null;
+  if(mode==='choice'){
+    const others=[...new Set(pool.filter(w=>studyNorm(w)!==studyNorm(answer)&&!card.plain.includes(w)))];
+    const close=studyShuffle(others).sort((a,b)=>Math.abs(a.length-answer.length)-Math.abs(b.length-answer.length)).slice(0,3);
+    if(close.length>=2)return {kind:'choice',cloze:cz,answer,options:studyShuffle([answer,...close])};
+  }
+  return {kind:'type',cloze:cz,answer};
+}
+async function studyGroups(roomIds){
+  const all=await ensureAllMsgs();
+  return roomIds.map(id=>S.rooms.find(r=>r.id===id)).filter(Boolean).map(room=>({room,msgs:all[room.id]||[]}));
+}
+function chooseStudyScope(){
+  const tags=allTags();
+  const rooms=S.rooms;
+  const items=[];
+  if(S.cur&&curRoom())items.push({icon:'study',label:'지금 연 메모방: '+curRoom().name,run:()=>openStudy([S.cur],curRoom().name)});
+  items.push({icon:'study',label:'모든 메모방',run:()=>openStudy(rooms.map(r=>r.id),'모든 메모방')});
+  for(const t of tags)items.push({icon:'study',label:'#'+t.name+' 라벨 메모방 '+t.n+'개',run:()=>openStudy(rooms.filter(r=>roomTags(r).some(x=>x.toLowerCase()===t.name.toLowerCase())).map(r=>r.id),'#'+t.name)});
+  menu('무엇으로 학습할까요?',items,'메모를 빈칸·객관식·암기 카드로 바꿔 복습해요. 메모 내용은 바뀌지 않아요. **단어**나 [[단어]]로 감싸 두면 그 단어를 문제로 내요.');
+}
+async function openStudy(roomIds,label){
+  if(!roomIds.length){toast('학습할 메모방이 없어요.');return;}
+  let groups;
+  try{groups=await studyGroups(roomIds);}catch(_){toast('메모를 불러오지 못했어요.');return;}
+  const cards=buildStudyCards(groups);
+  if(!cards.length){toast('학습에 쓸 만한 글 메모가 없어요. 사진만 있거나 너무 짧은 메모는 빼요.');return;}
+  const state=loadStudyState();
+  const info=pickStudySession(cards,state);
+  const sheet=openScrim(`<h2>학습 · ${esc(label)}</h2><p>메모 ${cards.length}개 · 복습할 때 ${info.due}개 · 새 메모 ${info.fresh}개${info.later?` · 나중에 복습 ${info.later}개`:''}</p>`+
+    `<div class="study-modes">`+
+    `<button class="item" data-mode="choice">${I.study}<span><b>객관식</b><small>빈칸에 맞는 단어를 4개 중에서 골라요</small></span></button>`+
+    `<button class="item" data-mode="type">${I.edit}<span><b>빈칸 채우기</b><small>가려진 단어를 직접 적어요</small></span></button>`+
+    `<button class="item" data-mode="flip">${I.copy}<span><b>암기 카드</b><small>떠올려 본 뒤 뒤집어서 스스로 채점해요</small></span></button>`+
+    `</div><label class="study-all"><input type="checkbox" id="study-all"${info.due+info.fresh?'':' checked'}> 복습 날짜가 안 된 메모도 포함</label>`+
+    `<p class="note">맞히면 다음 복습이 1일 → 3일 → 7일 → 16일 → 35일 뒤로 늘어나고, 틀리면 곧 다시 나와요. 기록은 이 기기에만 저장돼요.</p>`+
+    `<div class="btns"><button class="ghost" data-reset>기록 초기화</button><button class="ghost" data-close>닫기</button></div>`);
+  sheet.querySelector('[data-close]').addEventListener('click',closeSheet);
+  sheet.querySelector('[data-reset]').addEventListener('click',async()=>{
+    closeSheet();
+    if(!await ask({title:'학습 기록 초기화',body:`${label}의 학습 기록(복습 날짜·정답 수)을 지울까요? 메모는 그대로 남아요.`,ok:'기록 지우기',danger:true}))return;
+    const st=loadStudyState();cards.forEach(c=>delete st[c.id]);saveStudyState(st);toast('학습 기록을 지웠어요.');
+  });
+  sheet.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>{
+    const all=sheet.querySelector('#study-all').checked;
+    const picked=pickStudySession(cards,loadStudyState(),{all});
+    if(!picked.cards.length){toast('지금 복습할 메모가 없어요. "복습 날짜가 안 된 메모도 포함"을 켜 보세요.');return;}
+    const pool=[...new Set(cards.flatMap(c=>c.keywords.slice(0,4)))];
+    const backs=[...new Set(cards.filter(c=>c.front).map(c=>c.back))];
+    runStudy({cards:picked.cards,mode:b.dataset.mode,pool,backs,label,roomIds});
+  }));
+  sheet.querySelector('[data-mode]')?.focus();
+}
+function studyClozeHtml(cz,revealed){
+  const hole=revealed?`<mark class="study-answer">${esc(revealed)}</mark>`:'<span class="study-blank" aria-label="빈칸">\u3000\u3000\u3000</span>';
+  return `${esc(cz.before)}${hole}${esc(cz.after)}`;
+}
+function runStudy(session){
+  const {cards,mode,pool,label}=session;
+  const results=[];let i=0;
+  const state=loadStudyState();
+  const next=()=>{i++;if(i<cards.length)show();else finish();};
+  const record=(card,result,given)=>{gradeStudyCard(state,card.id,result);saveStudyState(state);results.push({card,result,given});};
+  const show=()=>{
+    const card=cards[i];const q=studyQuestion(card,mode,pool,session.backs);
+    if(!q){next();return;}
+    const head=`<h2>${esc(label)} · ${i+1}/${cards.length}</h2><div class="study-progress" aria-hidden="true"><i style="width:${Math.round(i/cards.length*100)}%"></i></div><p class="study-room">${esc(card.roomName)}</p>`;
+    const body=q.cloze?studyClozeHtml(q.cloze):`<div class="study-front">${esc(q.prompt)}</div>`;
+    let controls='';
+    if(q.kind==='choice')controls=`<div class="study-options${q.options.some(o=>o.length>14)?' long':''}">${q.options.map((o,k)=>`<button type="button" data-opt="${k}">${esc(o)}</button>`).join('')}</div>`;
+    else if(q.kind==='type')controls=`<form class="study-type"><input class="field" id="study-input" autocomplete="off" placeholder="빈칸에 들어갈 말" aria-label="빈칸에 들어갈 말"><div class="btns"><button type="button" class="ghost" data-skip>모르겠어요</button><button type="submit" class="ok">확인</button></div></form>`;
+    else controls=`<div class="btns"><button type="button" class="ghost" data-stop>그만하기</button><button type="button" class="ok" data-flip>답 보기</button></div>`;
+    const sheet=openScrim(`${head}<div class="study-card" aria-live="polite">${body}</div><div class="study-controls">${controls}</div>`,null);
+    sheet.classList.add('study-sheet');
+    const controlsEl=sheet.querySelector('.study-controls'), cardEl=sheet.querySelector('.study-card');
+    const reveal=(ok,given)=>{
+      cardEl.innerHTML=q.cloze?studyClozeHtml(q.cloze,q.answer):`<div class="study-front">${esc(q.prompt)}</div><div class="study-back">${esc(q.answer)}</div>`;
+      if(q.kind==='flip'){
+        controlsEl.innerHTML=`<p class="note">얼마나 잘 떠올렸나요?</p><div class="study-grade"><button type="button" data-g="again">몰랐어요</button><button type="button" data-g="hard">헷갈렸어요</button><button type="button" data-g="good">알았어요</button></div>`;
+        controlsEl.querySelectorAll('[data-g]').forEach(b=>b.addEventListener('click',()=>{record(card,b.dataset.g);next();}));
+        controlsEl.querySelector('[data-g="good"]').focus();
+        return;
+      }
+      record(card,ok?'good':'again',given);
+      controlsEl.innerHTML=`<p class="study-verdict ${ok?'ok':'bad'}">${ok?'정답이에요!':`정답: ${esc(q.answer)}${given?` · 내 답: ${esc(given)}`:''}`}</p><div class="btns"><button type="button" class="ghost" data-stop>그만하기</button><button type="button" class="ok" data-next>${i+1<cards.length?'다음':'결과 보기'}</button></div>`;
+      controlsEl.querySelector('[data-next]').addEventListener('click',next);
+      controlsEl.querySelector('[data-stop]').addEventListener('click',finish);
+      controlsEl.querySelector('[data-next]').focus();
+    };
+    if(q.kind==='choice'){
+      controlsEl.querySelectorAll('[data-opt]').forEach(b=>b.addEventListener('click',()=>{const given=q.options[+b.dataset.opt];reveal(studyNorm(given)===studyNorm(q.answer),given);}));
+      controlsEl.querySelector('[data-opt]').focus();
+    }else if(q.kind==='type'){
+      const f=controlsEl.querySelector('#study-input');
+      controlsEl.querySelector('form').addEventListener('submit',e=>{e.preventDefault();const given=f.value.trim();if(!given){f.focus();return;}const a=studyNorm(q.answer),g=studyNorm(given);reveal(g===a||(g.length>=2&&studyNorm(studyStem(given))===a),given);});
+      controlsEl.querySelector('[data-skip]').addEventListener('click',()=>reveal(false,''));
+      setTimeout(()=>f.focus(),tuning.focus);
+    }else{
+      controlsEl.querySelector('[data-flip]').addEventListener('click',()=>reveal());
+      controlsEl.querySelector('[data-flip]').focus();
+    }
+    controlsEl.querySelector('[data-stop]')?.addEventListener('click',finish);
+  };
+  const finish=()=>{
+    if(!results.length){closeSheet();return;}
+    const right=results.filter(r=>r.result!=='again').length;
+    const missed=results.filter(r=>r.result==='again');
+    const sheet=openScrim(`<h2>학습 결과 · ${esc(label)}</h2><p class="study-score"><b>${right}</b> / ${results.length} 맞힘</p>`+
+      (missed.length?`<p>다시 볼 메모 ${missed.length}개 · 누르면 그 메모로 이동해요</p><div class="study-missed">${missed.map((r,k)=>`<button type="button" class="item" data-k="${k}"><span><small>${esc(r.card.roomName)}</small>${esc(r.card.plain.slice(0,80))}${r.card.plain.length>80?'…':''}</span></button>`).join('')}</div>`:'<p>모두 맞혔어요. 다음 복습 날짜에 다시 알려 드릴게요.</p>')+
+      `<div class="btns"><button type="button" class="ghost" data-close>닫기</button><button type="button" class="ok" data-again>한 번 더</button></div>`);
+    sheet.querySelector('[data-close]').addEventListener('click',closeSheet);
+    sheet.querySelector('[data-again]').addEventListener('click',()=>openStudy(session.roomIds,label));
+    sheet.querySelectorAll('.study-missed [data-k]').forEach(b=>b.addEventListener('click',()=>{const c=missed[+b.dataset.k].card;closeSheet();openRoom(c.roomId,{msg:c.id});}));
+  };
+  show();
+}
+$('#btn-study').addEventListener('click',chooseStudyScope);
+
 async function ensureAllMsgs(){
   if (S.gcache) return S.gcache;
   if (gLoading) return gLoading;
@@ -3913,6 +4153,7 @@ $('#btn-more').addEventListener('click', () => {
   menu('모두톡', [
     {icon:'save',label:'버전 확인 · 업그레이드',run:()=>checkAppUpdates({manual:true})},
     ...(window.ModutalkAndroidUpdates?[{icon:'setting',label:'설치 버전 '+installedAppVersion+' · 자동 다운로드 설정',run:showAndroidUpdateSettings}]:[]),
+    {icon:'study',label:'메모로 학습하기 · 퀴즈·암기 카드',run:chooseStudyScope},
     {icon:'folder',label:'새 폴더 만들기',run:()=>newFolder()},
     {icon:'folder',label:'실제 Markdown 저장 폴더',run:showFileFolderMenu},
     {icon:'save',label:'Markdown 묶음 내보내기',run:exportTransfer},
