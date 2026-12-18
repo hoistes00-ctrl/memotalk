@@ -1,2 +1,3 @@
 854c8390bbaeb1950c3d09b1cc49edddfe196b977168a8cd864bceb475ff241b  Modutalk-Android-17.5.9.apk
 aea279eada4a228a22f7104509d42724932e9ec776a9ef7bfb2b9ffe6c2b6e02  Modutalk-Android-17.5.11.apk
+e3183c50bff3252127f3dac11769253cacd600534f3513d3b6d0c0ab8d513f8e  Modutalk-Android-17.5.12.apk
