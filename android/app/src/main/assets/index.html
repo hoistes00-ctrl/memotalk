@@ -328,6 +328,10 @@ body{position:relative;margin:0}
 .study-memo{margin-top:12px;font-size:13.5px;color:var(--ink-2)}.study-memo summary{cursor:pointer;color:var(--ink-3)}.study-memo div{margin-top:6px;white-space:pre-wrap}
 .study-front{font-weight:500}
 .study-wait{font-size:15px!important}
+.study-flag{display:block;margin:10px auto 0;font-size:12.5px;color:var(--ink-3);padding:8px 10px;min-height:36px;border-radius:10px}
+.study-flag:hover{background:var(--surface-2)}
+.study-skipped{margin:-6px 8px 12px;font-size:13px;color:var(--ink-3)}.study-skipped summary{cursor:pointer}
+.study-skipped div{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;max-height:24vh;overflow:auto}.study-skipped span{background:var(--surface-2);border-radius:8px;padding:3px 8px;color:var(--ink-2)}
 .study-missed{max-height:40vh;overflow:auto;margin-bottom:10px}
 .study-missed .item span{display:flex;flex-direction:column;gap:2px;font-size:14.5px}
 
@@ -2425,7 +2429,6 @@ const STUDY_INTERVALS=[0,1,3,7,16,35];
 const STUDY_AI_MODELS=[['claude-opus-5-5','Claude Opus 5.5 · 가장 정확함'],['claude-sonnet-5-5','Claude Sonnet 5.5 · 정확도와 비용 균형'],['claude-haiku-5-5','Claude Haiku 5.5 · 가장 저렴함']];
 const STUDY_AI_FALLBACK_MODELS=new Set(['claude-opus-5-5','claude-sonnet-5-5']);
 const STUDY_JOSA=['에서부터','으로부터','에게서','한테서','이라는','이라고','에서는','에서도','으로는','으로서','으로써','부터는','까지는','에서','에게','한테','께서','으로','이나','이며','이고','이다','이란','라는','라고','처럼','보다','부터','까지','마다','조차','밖에','에는','에도','와는','과는','하고','이랑','을','를','이','가','은','는','의','에','로','와','과','도','만','랑','나','란','며','고','요','다'];
-const STUDY_STOP=new Set(['그리고','그러나','하지만','그래서','그런데','또한','그것','이것','저것','우리','나는','내가','너무','정말','진짜','오늘','내일','어제','있다','없다','하다','한다','했다','된다','되다','같다','같은','이런','저런','그런','어떤','모든','때문','위해','대한','통해','경우','정도','부분','사람','생각','the','and','for','with','that','this','from','are','was','were','have','has','not','but','you','your','http','https','www','com']);
 function studyLoad(key,fallback){try{const v=JSON.parse(localStorage.getItem(key)||'null');return v&&typeof v==='object'?v:fallback;}catch(_){return fallback;}}
 function studySave(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true;}catch(_){toast('학습 기록을 저장할 공간이 부족해요.');return false;}}
 function loadStudyState(){const v=studyLoad(STUDY_KEY,{});return Array.isArray(v)?{}:v;}
@@ -2445,22 +2448,6 @@ function studyMarked(text){
 // Links are never quiz material: drop them before anything else looks at the text.
 function studyStripLinks(text){return String(text||'').replace(URL_RE,' ').replace(/[ \t]{2,}/g,' ');}
 function studyPlainText(text){return studyStripLinks(text).replace(/\*\*([^*\n]+)\*\*/g,'$1').replace(/\[\[([^\]\n]+)\]\]/g,'$1').replace(/\{\{([^}\n]+)\}\}/g,'$1').split('\n').map(s=>s.trim()).join('\n').replace(/\n{2,}/g,'\n').trim();}
-// Picks the words worth hiding: marked words first, otherwise longer, rarer words.
-function studyKeywords(text,docFreq){
-  const marked=studyMarked(studyStripLinks(text));
-  if(marked.length)return [...new Set(marked)];
-  const seen=new Map();
-  for(const raw of studyPlainText(text).split(/[^\p{L}\p{N}]+/u)){
-    if(!raw)continue;
-    const w=studyStem(raw), key=w.toLowerCase();
-    if(w.length<2||STUDY_STOP.has(key)||/^\d$/.test(w))continue;
-    if(/^[a-z]+$/i.test(w)&&w.length<4)continue;
-    if(seen.has(key))continue;
-    const df=docFreq?.get(key)||1;
-    seen.set(key,{w,score:Math.min(w.length,8)+(/\d/.test(w)?1.5:0)+(/[A-Z]/.test(w[0])?1:0)-Math.log2(df)});
-  }
-  return [...seen.values()].sort((a,b)=>b.score-a.score).map(x=>x.w);
-}
 // Long memos show only the sentence that holds the blank.
 function studyCloze(plain,answer){
   let context=plain;
@@ -2472,29 +2459,6 @@ function studyCloze(plain,answer){
 function studyNorm(s){return String(s||'').normalize('NFC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu,'');}
 function studyShuffle(list){const a=list.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
 function studyHash(text){let h=2166136261;for(let i=0;i<text.length;i++){h^=text.charCodeAt(i);h=Math.imul(h,16777619);}return (h>>>0).toString(36)+':'+text.length;}
-function buildStudyCards(groups){
-  const docFreq=new Map(), base=[];
-  for(const {room,msgs} of groups)for(const m of msgs||[]){
-    const text=String(m?.text||'').trim(), plain=studyPlainText(text);
-    if(plain.length<6)continue;
-    base.push({room,m,text,plain});
-    const words=new Set(plain.split(/[^\p{L}\p{N}]+/u).map(w=>studyStem(w).toLowerCase()).filter(w=>w.length>=2));
-    words.forEach(w=>docFreq.set(w,(docFreq.get(w)||0)+1));
-  }
-  const cards=[];
-  for(const {room,m,text,plain} of base){
-    const lines=plain.split('\n').filter(Boolean);
-    const marked=studyMarked(studyStripLinks(text)).length>0;
-    const keywords=studyKeywords(text,docFreq).filter(k=>plain.includes(k));
-    // Short-line lists (shopping lists, to-dos) make poor questions unless words are marked.
-    const list=lines.length>=3&&lines.every(l=>l.length<=20)&&!marked;
-    const card={id:m.id,roomId:room.id,roomName:room.name,text,plain,keywords,hash:studyHash(plain)};
-    if(!list&&lines.length>1&&lines[0].length<=80){card.front=lines[0];card.back=lines.slice(1).join('\n');}
-    card.ruleOk=!list&&!!(card.front||keywords.length);
-    cards.push(card);
-  }
-  return cards;
-}
 function pickStudySession(cards,state,{all=false,limit=STUDY_SESSION}={}){
   const now=Date.now();
   const due=[],fresh=[],later=[];
@@ -2516,8 +2480,10 @@ const STUDY_AI_SCHEMA={type:'object',additionalProperties:false,required:['items
   id:{type:'string'},study:{type:'boolean'},
   questions:{type:'array',items:{type:'object',additionalProperties:false,required:['question','answer','wrong'],properties:{question:{type:'string'},answer:{type:'string'},wrong:{type:'array',items:{type:'string'}}}}}}}}}};
 const STUDY_AI_SYSTEM='You write study questions from a person\'s own notes (memos) so they can review what they wrote down. '+
+  'Each memo has text and may have notes: the person\'s own comments on that memo. Very often the text is only a term (a word, a Chinese-character word, an English word, a technical term) and the notes hold its meaning; treat text and notes together as one entry. '+
+  'Ignore character-by-character Chinese character breakdowns (radicals, stroke counts, readings of single characters), example-sentence links and dictionary page leftovers when writing answers. '+
   'For each memo decide whether it holds learnable knowledge (facts, definitions, vocabulary, concepts, procedures, quotes worth remembering). '+
-  'Set study=false with no questions for memos that are not study material: shopping or to-do lists, schedules, passwords or account details, links alone, diary entries, greetings, and private notes about people. '+
+  'Set study=false with no questions for memos that are not study material: shopping or to-do lists, schedules, passwords or account details, links alone, diary entries, greetings, private notes about people, and terms with no meaning written anywhere in text or notes. '+
   'For study memos write 1 to 3 questions, more only for long memos with several separate points. Each question must be answerable from that memo alone and test its main points, not trivia like dates of writing. '+
   'The answer is a short phrase (ideally 1 to 6 words) copied or closely paraphrased from the memo. wrong holds 3 plausible but clearly wrong answers of the same kind and similar length. '+
   'Write questions and answers in the language of the memo. Never invent facts that are not in the memo. Return every memo id you were given exactly once.';
@@ -2534,7 +2500,7 @@ function studyAiCleanQuestions(list){
 }
 async function studyAiRequest(settings,batch){
   const body={model:settings.model,max_tokens:16000,output_config:{effort:'low',format:{type:'json_schema',schema:STUDY_AI_SCHEMA}},system:STUDY_AI_SYSTEM,
-    messages:[{role:'user',content:'Memos (JSON):\n'+JSON.stringify(batch.map(c=>({id:c.id,room:c.roomName,text:c.plain})))}]};
+    messages:[{role:'user',content:'Memos (JSON):\n'+JSON.stringify(batch.map(c=>({id:c.id,room:c.roomName,text:studyPlainText(c.text),notes:studyPlainText(c.comment)||undefined})))}]};
   const headers={'content-type':'application/json','x-api-key':settings.key,'anthropic-version':'2026-10-21','anthropic-dangerous-direct-browser-access':'true'};
   if(STUDY_AI_FALLBACK_MODELS.has(settings.model)){headers['anthropic-beta']='server-side-fallback-2026-07-01';body.fallbacks='default';}
   let res;
@@ -2579,32 +2545,168 @@ async function studyAiPrepare(cards,settings,onProgress){
   onProgress?.(todo.length,todo.length);
   return {cache,error};
 }
-function studyQuestion(card,mode,pool,backs=[],ai=null){
+/* Rule-based card building. A card is made only from memos with a clear study shape:
+   a term whose meaning is in its comments or next lines, "term meaning" on one line, a question with its answer,
+   a "A는 B이다" definition, or words the person marked with **…** / [[…]]. Plain sentences are left to the AI. */
+const STUDY_MEMO_EXCLUDE_KEY='memotalk.study.excludedMemos';
+const STUDY_SENSITIVE=[/01[016789][-. ]?\d{3,4}[-. ]?\d{4}/,/\b0\d{1,2}-\d{3,4}-\d{4}\b/,/\d{6}-?[1-4]\d{6}/,/\b\d{2,6}-\d{2,6}-\d{2,8}\b/,/(비밀번호|비번|패스워드|password|passwd|\bpw\s*[:=]|\bpin\s*[:=]|계좌|카드\s?번호|인증\s?번호|\botp\b|아이디\s*[:=])/i];
+const STUDY_SCHEDULE_WORD=/(약속|회의|미팅|예약|마감|일정|면접|진료|출발|도착|까지)/;
+const STUDY_SCHEDULE_TIME=/(\d{1,2}\s?[\/.]\s?\d{1,2}(?!\d)|\d{1,2}\s?월\s?\d{1,2}\s?일|\d{1,2}\s?시|오전|오후|[월화수목금토일]요일|내일|모레|다음\s?주)/;
+const STUDY_TODO_LINE=/^\s*(\[[ xX✓]?\]|☐|☑|✅|✔|✓|-\s?\[)|(하기|사기|챙기기|보내기|연락하기|정리하기|예약하기|확인하기)\s*$/;
+const STUDY_HAN=/\p{Script=Han}/u;
+const STUDY_HANJA_ONLY=/^[\p{Script=Han}\s·,、/()（）]+$/u;
+// Lines that explain single characters (부수, 획수, "愴 슬플 창", "미혹할 혹") or dictionary-site chrome are not meanings.
+const STUDY_NOISE_LINES=[/(^|\s)부수(\s|$)|총획|\d+\s?획|모양자|예문\s?열기|^※|^출처|^\(?\s*\)?$/,/^\p{Script=Han}\s+[가-힣]/u,/^\d+[.)]\s*\(.*\)\s*$/,/^\d+[.)]?\s*$/,/^(명사|동사|형용사|부사|관형사|감탄사)\s*:?\s*$/];
+// In a block that explains single characters ("愴 슬플 창"), short readings and numbered one-word glosses belong to a character, not the word.
+const STUDY_CHAR_LINE=/^\p{Script=Han}\s+[가-힣]/u, STUDY_READING_LINE=/^[가-힣]{1,5}\s[가-힣](\s*[,/]|$)/;
+function studyMemoExcluded(){const v=studyLoad(STUDY_MEMO_EXCLUDE_KEY,[]);return new Set(Array.isArray(v)?v:[]);}
+function setStudyMemoExcluded(id,excluded){const set=studyMemoExcluded();if(excluded)set.add(id);else set.delete(id);studySave(STUDY_MEMO_EXCLUDE_KEY,[...set]);}
+function studySensitive(text){return STUDY_SENSITIVE.some(re=>re.test(text));}
+function studySchedule(text){return text.length<=200&&STUDY_SCHEDULE_TIME.test(text)&&STUDY_SCHEDULE_WORD.test(text);}
+function studyTodo(lines){const hits=lines.filter(l=>STUDY_TODO_LINE.test(l)).length;return hits>=2&&hits>=lines.length/2;}
+function studyCommentText(m){return (Array.isArray(m?.comments)?m.comments:[]).map(c=>String(c?.text||'')).filter(Boolean).join('\n');}
+// Splits "비조 鼻祖" or "형이상학\n形而上學" into the term and its Chinese characters.
+function studySplitHanja(lines){
+  const hanja=[],rest=[];
+  for(const l of lines){
+    if(STUDY_HANJA_ONLY.test(l)){hanja.push(l.replace(/[()（）]/g,'').trim());continue;}
+    const m=l.match(/^([^\p{Script=Han}]+?)\s+([\p{Script=Han}][\p{Script=Han}\s]*)$/u);
+    if(m){rest.push(m[1].trim());hanja.push(m[2].trim());continue;}
+    rest.push(l);
+  }
+  return {lines:rest,hanja:hanja.filter(Boolean).join(' ')};
+}
+function studyMeaningLines(text){
+  const out=[];let hanja='';
+  const plain=studyPlainText(text), breakdown=plain.split('\n').some(l=>STUDY_CHAR_LINE.test(l.trim()));
+  for(const raw of plain.split('\n')){
+    for(const part of raw.split(/\s+\/\s+/)){
+      const l=part.trim();if(!l)continue;
+      if(STUDY_HANJA_ONLY.test(l)){const hj=l.replace(/[()（）\s]/g,'');if(!hanja&&hj.length>=2)hanja=hj;continue;}
+      if(STUDY_NOISE_LINES.some(re=>re.test(l)))continue;
+      if(breakdown&&(STUDY_READING_LINE.test(l)||/^\d+[.)]/.test(l)))continue;
+      out.push(l);
+    }
+  }
+  return {lines:out,hanja};
+}
+// The first real meaning, without "1." or "명사:" labels, short enough to be a multiple-choice option.
+function studyShortMeaning(lines,term=''){
+  const name=term.split(' · ')[0].trim();
+  for(const raw of lines){
+    let l=raw.replace(/^\d+[.)]\s*/,'').replace(/^(명사|동사|형용사|부사|관형사)\s*[:：]?\s*/,'').replace(/^(명사|동사|형용사|부사)\s+/,'').trim();
+    // "벼리(그물 코를 …)", "조계지 租界地", "別入侍 궁궐에 …": drop the term or its characters in front of the meaning.
+    if(name&&l.startsWith(name))l=l.slice(name.length).replace(/^\s*(은|는|이란|란|:|-)?\s*/,'').replace(/^\((.*)\)$/,'$1').trim();
+    l=l.replace(/^[\p{Script=Han}]{2,}\s+/u,'').trim();
+    if(l.length<1||/^[\d\s.,]+$/.test(l)||STUDY_HANJA_ONLY.test(l))continue;
+    const stop=l.search(/[.。]\s/);if(stop>=2)l=l.slice(0,stop);
+    if(l.length>60){const cut=l.slice(20).search(/[.,;。]\s/);l=cut>=0?l.slice(0,20+cut+1):l.slice(0,60)+'…';}
+    return l.replace(/[.。]$/,'');
+  }
+  return '';
+}
+function studyLooksLikeTerm(text){return !text.includes('\n')&&text.length<=40&&!/[.?!。]$/.test(text)&&!/(이다|입니다|했다|한다|함|음|요)$/.test(text);}
+function studyLooksLikeDefinition(text){return text.length>=12&&/\s/.test(text)&&(/[.。]$/.test(text)||/(이다|하다|함|음|것|는 일|하는 것)$/.test(text));}
+function buildStudyCards(groups){
+  const cards=[], memoExcluded=studyMemoExcluded();
+  for(const {room,msgs} of groups){
+    const list=(msgs||[]).filter(m=>m&&!m.deletedAt);
+    for(let i=0;i<list.length;i++){
+      const m=list[i];
+      const text=String(m.text||'').trim(), comment=studyCommentText(m);
+      const plain=studyPlainText(text);
+      if(!plain&&!comment)continue;
+      const card={id:m.id,roomId:room.id,roomName:room.name,text,comment,plain:[plain,comment&&studyPlainText(comment)].filter(Boolean).join('\n— 댓글 —\n'),keywords:[],kind:null,skip:null};
+      card.hash=studyHash(card.plain);
+      const all=text+'\n'+comment;
+      if(memoExcluded.has(m.id))card.skip='직접 뺀 메모';
+      else if(studySensitive(all))card.skip='개인정보';
+      // A memo that is only Chinese characters belongs to the term just before it.
+      if(!card.skip&&STUDY_HANJA_ONLY.test(plain)&&!comment){const prev=cards[cards.length-1];if(prev&&prev.roomId===room.id&&prev.memoIndex===i-1&&!prev.hanja){prev.hanja=plain.replace(/[()（）]/g,'').trim();prev.linked=(prev.linked||[]).concat(m.id);continue;}}
+      card.memoIndex=i;
+      if(card.skip){cards.push(card);continue;}
+      const lines=plain.split('\n').filter(Boolean);
+      if(!comment&&URL_RE.test(text)&&plain.length<6){URL_RE.lastIndex=0;card.skip='링크만';cards.push(card);continue;}
+      URL_RE.lastIndex=0;
+      if(studyTodo(lines)){card.skip='할 일·목록';cards.push(card);continue;}
+      {const body=studySplitHanja(lines).lines;if(!comment&&body.length>=3&&body.every(l=>l.length<=20&&!/[?.。]$/.test(l))&&!studyMarked(text).length){card.skip='할 일·목록';cards.push(card);continue;}}
+      if(studySchedule(plain)&&!comment){card.skip='일정';cards.push(card);continue;}
+      const marked=studyMarked(studyStripLinks(text));
+      const split=studySplitHanja(lines);
+      let front='',meaning=[],hanja=split.hanja,kind=null;
+      if(comment){
+        const c=studyMeaningLines(comment);
+        front=split.lines[0]||'';meaning=[...split.lines.slice(1),...c.lines];hanja=hanja||c.hanja;
+        // "senate 상원의원" with notes: the Korean after the English word is the first meaning.
+        const inlineFront=front.match(/^([A-Za-z][A-Za-z0-9 .'’\-]{0,40}?)\s+([가-힣].*)$/);
+        if(inlineFront){front=inlineFront[1].trim();meaning.unshift(inlineFront[2].trim());}
+        // "Encoder\n인코더" style: several short lines are all names of the same term.
+        if(split.lines.length>1&&split.lines.every(l=>l.length<=20)){front=split.lines.join(' · ');meaning=c.lines;}
+        kind=front.endsWith('?')?'qa':'term';
+      }else if(split.lines.length>1&&split.lines[0].length<=40){
+        front=split.lines[0];meaning=studyMeaningLines(split.lines.slice(1).join('\n')).lines;kind=front.endsWith('?')?'qa':'term';
+      }else if(split.lines.length===1){
+        const l=split.lines[0];
+        const inline=l.match(/^([A-Za-z][A-Za-z0-9 .'’\-]{0,40}?)\s+([가-힣(].*)$/);
+        const def=l.match(/^(\S{1,12}(?:\s\S{1,12})?)(?:은|는|이란)\s+(.{2,}?)(?:이다|임|이에요|예요|입니다)[.。]?$/);
+        if(inline){front=inline[1].trim();meaning=[inline[2].trim()];kind='term';}
+        else if(def&&!marked.length&&def[1].length<=20){front=def[1].trim();meaning=[def[2].trim()];kind='def';}
+      }
+      if(!kind&&marked.length){card.kind='cloze';card.keywords=[...new Set(marked)].filter(k=>studyPlainText(text).includes(k));if(!card.keywords.length)card.skip='문제 모양 아님';cards.push(card);continue;}
+      // A bare term followed by a memo that reads like its definition (e.g. "자유간접화법" then "3인칭 서술에서 …").
+      if(!kind&&studyLooksLikeTerm(plain)){
+        const next=list[i+1], nextText=studyPlainText(next?.text||'');
+        if(next&&nextText&&!STUDY_HANJA_ONLY.test(nextText)&&!studySensitive(nextText)&&!studySchedule(nextText)&&!studyMemoExcluded().has(next.id)&&studyLooksLikeDefinition(nextText.split('\n')[0])){
+          front=split.lines[0]||plain;meaning=studyMeaningLines(nextText).lines;kind='term';card.linked=[next.id];i++;
+          card.plain=card.plain+'\n'+nextText;card.hash=studyHash(card.plain);
+        }
+      }
+      if(!kind){card.skip=studyLooksLikeTerm(plain)?'뜻이 없음':'문제 모양 아님';cards.push(card);continue;}
+      const short=studyShortMeaning(meaning,front);
+      if(!front||!short){card.skip='뜻이 없음';cards.push(card);continue;}
+      Object.assign(card,{kind,front,hanja,back:meaning.join('\n'),short,latin:/^[A-Za-z]/.test(front)});
+      cards.push(card);
+    }
+  }
+  for(const c of cards)c.ruleOk=!c.skip;
+  return cards;
+}
+function studyFrontLabel(card){return card.front+(card.hanja?` ${card.hanja}`:'');}
+function studyQuestion(card,mode,deck,ai=null){
   if(ai?.study&&ai.qa.length){
     const qa=ai.qa[Math.floor(Math.random()*ai.qa.length)];
     if(mode==='choice'&&qa.wrong.length>=2)return {kind:'choice',prompt:qa.question,answer:qa.answer,options:studyShuffle([qa.answer,...qa.wrong]),ai:true};
     if(mode==='type')return {kind:'type',prompt:qa.question,answer:qa.answer,ai:true};
     return {kind:'flip',prompt:qa.question,answer:qa.answer,ai:true};
   }
-  if(card.front&&mode==='choice'){
-    const others=studyShuffle(backs.filter(b=>studyNorm(b)!==studyNorm(card.back))).slice(0,3);
-    if(others.length>=2)return {kind:'choice',prompt:card.front,answer:card.back,options:studyShuffle([card.back,...others])};
+  if(card.kind==='cloze'){
+    const answer=card.keywords[Math.floor(Math.random()*card.keywords.length)];
+    const cz=studyCloze(studyPlainText(card.text),answer);if(!cz)return null;
+    if(mode==='flip')return {kind:'flip',cloze:cz,answer};
+    if(mode==='choice'){
+      const others=studyShuffle([...new Set(deck.filter(c=>c!==card&&c.kind==='cloze').flatMap(c=>c.keywords))].filter(w=>studyNorm(w)!==studyNorm(answer)&&!card.text.includes(w))).slice(0,3);
+      if(others.length>=2)return {kind:'choice',cloze:cz,answer,options:studyShuffle([answer,...others])};
+    }
+    return {kind:'type',cloze:cz,answer};
   }
-  if(mode==='flip'||card.front||!card.keywords.length){
-    if(card.front)return {kind:'flip',prompt:card.front,answer:card.back};
-    if(!card.keywords.length)return null;
-    const answer=card.keywords[0];const cz=studyCloze(card.plain,answer);
-    return cz?{kind:'flip',cloze:cz,answer}:null;
-  }
-  const answer=card.keywords[Math.floor(Math.random()*Math.min(3,card.keywords.length))];
-  const cz=studyCloze(card.plain,answer);
-  if(!cz)return null;
+  if(!card.kind)return null;
+  if(mode==='flip')return {kind:'flip',prompt:studyFrontLabel(card),answer:card.back};
+  // Options come from cards of the same kind, preferring the same room and the same alphabet.
+  const peers=deck.filter(c=>c!==card&&c.ruleOk&&c.kind&&c.kind!=='cloze');
+  const rank=c=>(c.roomId===card.roomId?0:2)+(c.latin===card.latin?0:1);
+  const pick=(values,answer)=>{const seen=new Set([studyNorm(answer)]),out=[];for(const v of values){const n=studyNorm(v);if(!n||seen.has(n))continue;seen.add(n);out.push(v);if(out.length===3)break;}return out;};
+  const ordered=studyShuffle(peers).sort((a,b)=>rank(a)-rank(b));
   if(mode==='choice'){
-    const others=[...new Set(pool.filter(w=>studyNorm(w)!==studyNorm(answer)&&!card.plain.includes(w)))];
-    const close=studyShuffle(others).sort((a,b)=>Math.abs(a.length-answer.length)-Math.abs(b.length-answer.length)).slice(0,3);
-    if(close.length>=2)return {kind:'choice',cloze:cz,answer,options:studyShuffle([answer,...close])};
+    // Term → meaning most of the time; meaning → term for terms, so both directions get practised.
+    const reverse=card.kind==='term'&&Math.random()<0.35;
+    if(reverse){const opts=pick(ordered.filter(c=>c.kind==='term').map(c=>c.front),card.front);if(opts.length>=2)return {kind:'choice',prompt:card.short,answer:card.front,options:studyShuffle([card.front,...opts]),hint:'뜻에 맞는 낱말은?'};}
+    const opts=pick(ordered.map(c=>c.short),card.short);
+    if(opts.length>=2)return {kind:'choice',prompt:studyFrontLabel(card),answer:card.short,options:studyShuffle([card.short,...opts]),hint:card.kind==='qa'?'':'뜻은?'};
+    return {kind:'flip',prompt:studyFrontLabel(card),answer:card.back};
   }
-  return {kind:'type',cloze:cz,answer};
+  // Typing a meaning is hard to grade, so for terms the meaning is shown and the term is typed.
+  if(card.kind==='term')return {kind:'type',prompt:card.short+(card.hanja?`  (${card.hanja})`:''),answer:card.front.split(' · ')[0],hint:'뜻에 맞는 낱말을 적어 보세요'};
+  return {kind:'type',prompt:studyFrontLabel(card),answer:card.short};
 }
 function studyAnswerMatches(given,answer){
   const a=studyNorm(answer),g=studyNorm(given);
@@ -2663,12 +2765,16 @@ async function openStudy(roomIds,label){
   const all=buildStudyCards(groups);
   const aiCache=ai.enabled?studyAiCache():{};
   // AI decides for itself; without AI only cards the rules can ask about are used. Memos the AI marked as non-study are left out.
-  const cards=all.filter(c=>ai.enabled?!(aiCache[c.id]?.h===c.hash&&!aiCache[c.id].study):c.ruleOk);
-  if(!cards.length){toast('학습에 쓸 만한 글 메모가 없어요. 사진만 있거나 너무 짧은 메모, 링크·목록만 있는 메모는 빼요.');return;}
+  const hardSkip=new Set(['직접 뺀 메모','개인정보']);
+  const cards=all.filter(c=>ai.enabled?!hardSkip.has(c.skip)&&studyPlainText(c.text+'\n'+c.comment).length>=3&&!(aiCache[c.id]?.h===c.hash&&!aiCache[c.id].study):c.ruleOk);
+  const noMeaning=all.filter(c=>c.skip==='뜻이 없음');
+  const skipped=ai.enabled?all.filter(c=>hardSkip.has(c.skip)).length:all.filter(c=>c.skip).length;
+  if(!cards.length){toast('학습에 쓸 만한 메모가 없어요. 낱말 아래 줄이나 댓글에 뜻을 적어 두면 문제로 만들어요.');return;}
   const state=loadStudyState();
   const info=pickStudySession(cards,state);
   const sheet=openScrim(`<h2>학습 · ${esc(label)}</h2><p>메모 ${cards.length}개 · 복습할 때 ${info.due}개 · 새 메모 ${info.fresh}개${info.later?` · 나중에 복습 ${info.later}개`:''}</p>`+
     `<p class="study-source">${ai.enabled?'AI(Claude)가 만든 문제로 학습해요':'규칙으로 만든 문제로 학습해요 · 학습 설정에서 AI를 켤 수 있어요'}</p>`+
+    (skipped?`<details class="study-skipped"><summary>문제로 만들지 않은 메모 ${skipped}개${noMeaning.length?` · 뜻을 아직 안 적은 낱말 ${noMeaning.length}개`:''}</summary><div>${(ai.enabled?all.filter(c=>hardSkip.has(c.skip)):all.filter(c=>c.skip)).slice(0,80).map(c=>`<span>${esc((c.text||c.comment).split('\n')[0].slice(0,30))} <small>${esc(c.skip)}</small></span>`).join('')}</div></details>`:'')+
     `<div class="study-modes">`+
     `<button class="item" data-mode="choice">${I.study}<span><b>객관식</b><small>보기 4개 중에서 정답을 골라요</small></span></button>`+
     `<button class="item" data-mode="type">${I.edit}<span><b>주관식 · 빈칸 채우기</b><small>답을 직접 적어요</small></span></button>`+
@@ -2707,33 +2813,32 @@ async function startStudy({cards,label,roomIds,mode,all,ai}){
     if(aiError)toast(aiError+' 이번에는 규칙으로 만든 문제도 섞어서 내요.');
     if(!session.length){toast('AI가 고른 학습용 메모가 없어요. 목록·일정·링크 같은 메모는 문제로 만들지 않아요.');return;}
   }
-  const pool=[...new Set(cards.flatMap(c=>c.keywords.slice(0,4)))];
-  const backs=[...new Set(cards.filter(c=>c.front).map(c=>c.back))];
-  runStudy({cards:session,mode,pool,backs,label,roomIds,aiCache});
+  runStudy({cards:session,mode,deck:cards,label,roomIds,aiCache});
 }
 function studyClozeHtml(cz,revealed){
   const hole=revealed?`<mark class="study-answer">${esc(revealed)}</mark>`:'<span class="study-blank" aria-label="빈칸">\u3000\u3000\u3000</span>';
   return `${cz.partial?'…':''}${esc(cz.before)}${hole}${esc(cz.after)}${cz.partial?'…':''}`;
 }
 function runStudy(session){
-  const {cards,mode,pool,label}=session;
+  const {cards,mode,label}=session;
   const results=[];let i=0;
   const state=loadStudyState();
   const next=()=>{i++;if(i<cards.length)show();else finish();};
   const record=(card,result,given)=>{gradeStudyCard(state,card.id,result);saveStudyState(state);results.push({card,result,given});};
   const show=()=>{
-    const card=cards[i];const q=studyQuestion(card,mode,pool,session.backs,session.aiCache?.[card.id]?.h===card.hash?session.aiCache[card.id]:null);
+    const card=cards[i];const q=studyQuestion(card,mode,session.deck,session.aiCache?.[card.id]?.h===card.hash?session.aiCache[card.id]:null);
     if(!q){next();return;}
-    const head=`<h2>${esc(label)} · ${i+1}/${cards.length}</h2><div class="study-progress" aria-hidden="true"><i style="width:${Math.round(i/cards.length*100)}%"></i></div><p class="study-room">${esc(card.roomName)}${q.ai?' · AI 문제':''}</p>`;
+    const head=`<h2>${esc(label)} · ${i+1}/${cards.length}</h2><div class="study-progress" aria-hidden="true"><i style="width:${Math.round(i/cards.length*100)}%"></i></div><p class="study-room">${esc(card.roomName)}${q.ai?' · AI 문제':''}${q.hint?` · ${esc(q.hint)}`:''}</p>`;
     const body=q.cloze?studyClozeHtml(q.cloze):`<div class="study-front">${esc(q.prompt)}</div>`;
     let controls='';
     if(q.kind==='choice')controls=`<div class="study-options${q.options.some(o=>o.length>14)?' long':''}">${q.options.map((o,k)=>`<button type="button" data-opt="${k}">${esc(o)}</button>`).join('')}</div>`;
     else if(q.kind==='type')controls=`<form class="study-type"><input class="field" id="study-input" autocomplete="off" placeholder="${q.cloze?'빈칸에 들어갈 말':'답'}" aria-label="${q.cloze?'빈칸에 들어갈 말':'답'}"><div class="btns"><button type="button" class="ghost" data-skip>모르겠어요</button><button type="submit" class="ok">확인</button></div></form>`;
     else controls=`<div class="btns"><button type="button" class="ghost" data-stop>그만하기</button><button type="button" class="ok" data-flip>답 보기</button></div>`;
-    const sheet=openScrim(`${head}<div class="study-card" aria-live="polite">${body}</div><div class="study-controls">${controls}</div>`,null);
+    const sheet=openScrim(`${head}<div class="study-card" aria-live="polite">${body}</div><div class="study-controls">${controls}</div><button type="button" class="study-flag" data-flag>이 문제 이상해요 · 이 메모는 다음부터 빼기</button>`,null);
     sheet.classList.add('study-sheet');
     const controlsEl=sheet.querySelector('.study-controls'), cardEl=sheet.querySelector('.study-card');
-    const memoNote=q.ai||q.cloze?.partial?`<details class="study-memo"><summary>메모 원문 보기</summary><div>${esc(card.plain)}</div></details>`:'';
+    const memoNote=`<details class="study-memo"><summary>메모 원문 보기</summary><div>${esc(card.plain)}</div></details>`;
+    sheet.querySelector('[data-flag]').addEventListener('click',()=>{setStudyMemoExcluded(card.id,true);toast('이 메모는 다음 학습부터 빼요. 메모 메뉴에서 다시 넣을 수 있어요.');next();});
     const reveal=(ok,given)=>{
       cardEl.innerHTML=(q.cloze?studyClozeHtml(q.cloze,q.answer):`<div class="study-front">${esc(q.prompt)}</div><div class="study-back">${esc(q.answer)}</div>`)+memoNote;
       if(q.kind==='flip'){
@@ -3196,6 +3301,7 @@ function msgMenu(id){
   if (m.text) items.push({icon:'copy', label:'복사', run: () => copyText(m.text)});
   if (m.text) items.push({icon:'copy',label:'문장 선택 · 각각 또는 여러 문장 복사',run:()=>selectMemoSentences(m)});
   if (m.text) items.push({icon:'edit', label:'수정', run: () => startEdit(m)});
+  if (m.text || m.comments?.length){const out=studyMemoExcluded().has(m.id);items.push({icon:'study',label:out?'학습에 다시 넣기':'학습에서 빼기',run:()=>{setStudyMemoExcluded(m.id,!out);toast(out?'이 메모를 다시 학습에 써요.':'이 메모는 학습 문제로 만들지 않아요.');}});}
   items.push({icon:'trash', label:'삭제', danger:true, run: () => deleteMsg(m)});
   menu('', items);
 }

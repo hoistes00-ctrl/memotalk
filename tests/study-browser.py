@@ -10,7 +10,8 @@ DATA={'seeded':True,'rooms':{
     'history':{'id':'history','name':'한국사 정리','createdAt':1,'tags':['공부']},
     'english':{'id':'english','name':'영어 단어','createdAt':2,'tags':['공부']},
     'misc':{'id':'misc','name':'잡동사니','createdAt':3},
-    'mixed':{'id':'mixed','name':'섞인 메모','createdAt':4}},
+    'mixed':{'id':'mixed','name':'섞인 메모','createdAt':4},
+    'vocab':{'id':'vocab','name':'단어장','createdAt':5}},
   'msgs':{
     'history':[
       {'id':'h1','ts':1,'text':'훈민정음은 **세종대왕**이 1443년에 창제했다.'},
@@ -25,7 +26,17 @@ DATA={'seeded':True,'rooms':{
     'mixed':[
       {'id':'k1','ts':1,'text':'장보기\n우유\n계란\n두부'},
       {'id':'k2','ts':2,'text':'https://example.com/only-a-link 링크'},
-      {'id':'k3','ts':3,'text':'광합성은 빛 에너지를 화학 에너지로 바꾸는 과정이다 https://example.com/photosynthesis-reference'}]}}
+      {'id':'k3','ts':3,'text':'광합성은 빛 에너지를 화학 에너지로 바꾸는 과정이다 https://example.com/photosynthesis-reference'}],
+    'vocab':[
+      {'id':'v1','ts':1,'text':'Fungible','comments':[{'id':'c1','ts':1,'text':'대체 가능한'}]},
+      {'id':'v2','ts':2,'text':'imperil','comments':[{'id':'c2','ts':2,'text':'위태롭게 하다. 위험에 빠뜨리다.'}]},
+      {'id':'v3','ts':3,'text':'arsenal','comments':[{'id':'c3','ts':3,'text':'무기, 무기고\n愴 슬플 창\n부수 心 총획 13획'}]},
+      {'id':'v4','ts':4,'text':'웅심\n원대한 뜻'},
+      {'id':'v5','ts':5,'text':'雄心'},
+      {'id':'v6','ts':6,'text':'Applicable'},
+      {'id':'v7','ts':7,'text':'은행 비밀번호 1234 잊지 말 것'},
+      {'id':'v8','ts':8,'text':'내일 3시 치과 예약'},
+      {'id':'v9','ts':9,'text':'☐ 우유 사기\n☐ 빨래하기'}]}}
 
 API_CALLS=[]
 def fake_claude(route):
@@ -43,6 +54,49 @@ def fake_claude(route):
     payload={'id':'msg_test','type':'message','role':'assistant','model':body['model'],'stop_reason':'end_turn','content':[{'type':'text','text':json.dumps({'items':items},ensure_ascii=False)}],'usage':{'input_tokens':1,'output_tokens':1}}
     route.fulfill(status=200,content_type='application/json',headers={'access-control-allow-origin':'*'},body=json.dumps(payload,ensure_ascii=False))
 
+def vocab_checks(page):
+    # Terms take their meaning from comments or the next line; character breakdowns, private and schedule memos are left out.
+    if page.locator('#btn-back').is_visible():page.locator('#btn-back').click()
+    page.locator('.room[data-id=vocab]').click()
+    page.locator('#btn-rmenu').click();page.get_by_text('이 방 메모로 학습하기').click()
+    head=page.locator('.sheet p').first.inner_text();assert '메모 4개' in head,head
+    summary=page.locator('.study-skipped summary').inner_text()
+    assert '문제로 만들지 않은 메모 4개' in summary and '뜻을 아직 안 적은 낱말 1개' in summary,summary
+    page.locator('.study-skipped summary').click()
+    skipped=page.locator('.study-skipped div').inner_text()
+    assert '개인정보' in skipped and '일정' in skipped and '할 일' in skipped and 'Applicable' in skipped,skipped
+    page.locator('#study-all').check();page.locator('[data-mode=choice]').click()
+    meanings={'Fungible':'대체 가능한','imperil':'위태롭게 하다','arsenal':'무기, 무기고','웅심 雄心':'원대한 뜻'}
+    terms={v:k.split(' ')[0] for k,v in meanings.items()}
+    seen=0;flagged=None
+    while page.locator('.study-card').count():
+        prompt=page.locator('.study-card').inner_text().strip()
+        opts=[o.inner_text() for o in page.locator('[data-opt]').all()]
+        assert len(opts)==4,(prompt,opts)
+        assert not any('슬플' in o or '총획' in o for o in opts),opts
+        if prompt in meanings:right=meanings[prompt]
+        else:right=terms[prompt]
+        if seen==0:
+            flagged=prompt;page.locator('[data-flag]').click();seen+=1;continue
+        page.locator('[data-opt]').filter(has_text=right).first.click()
+        assert '정답이에요' in page.locator('.study-verdict').inner_text(),(prompt,right)
+        page.locator('[data-next]').click();seen+=1
+    assert seen==4,seen
+    excluded=json.loads(page.evaluate("localStorage.getItem('memotalk.study.excludedMemos')"))
+    assert len(excluded)==1,excluded
+    page.locator('[data-close]').click()
+    page.locator('#btn-rmenu').click();page.get_by_text('이 방 메모로 학습하기').click()
+    assert '메모 3개' in page.locator('.sheet p').first.inner_text()
+    # Fill-in for terms: the meaning is shown and the term is typed.
+    page.locator('[data-mode=type]').click()
+    if page.locator('#study-input').count():
+        prompt=page.locator('.study-card').inner_text().strip()
+        page.locator('#study-input').fill(terms.get(prompt.split('  (')[0],'x'));page.locator('.study-type .ok').click()
+        assert '정답이에요' in page.locator('.study-verdict').inner_text(),prompt
+        page.locator('[data-stop]').click()
+    if page.locator('[data-close]').count():page.locator('[data-close]').click()
+    page.evaluate("localStorage.removeItem('memotalk.study.excludedMemos')")
+
 def ai_checks(page):
     page.route('https://api.anthropic.com/**',fake_claude)
     # Rule mode: shopping lists and link-only memos are left out; links never become answers.
@@ -58,10 +112,10 @@ def ai_checks(page):
     page.locator('#btn-study').click();page.get_by_text('학습 설정 · AI 문제 · 뺄 메모방').click()
     page.locator('#study-ai-on').check();page.locator('#study-ai-key').fill('sk-ant-test-key-123456')
     page.locator('#study-ai-model').select_option('claude-haiku-5-5')
-    page.locator('[data-ex=misc]').check()
+    page.locator('[data-ex=misc]').check();page.locator('[data-ex=vocab]').check()
     page.wait_for_timeout(400);page.screenshot(path=str(ARTIFACT/'desktop-ai-settings.png'))
     page.locator('[data-save]').click()
-    page.locator('#btn-study').click();page.get_by_text('모든 메모방 (제외한 1개 빼고)').click()
+    page.locator('#btn-study').click();page.get_by_text('모든 메모방 (제외한 2개 빼고)').click()
     page.locator('#study-all').check();page.locator('[data-mode=choice]').click()
     page.locator('.study-card').wait_for()
     assert len(API_CALLS)==1,len(API_CALLS)
@@ -81,7 +135,7 @@ def ai_checks(page):
     assert asked==7,asked  # the shopping list was judged non-study
     page.locator('[data-close]').click()
     # Saved questions are reused: no second request for unchanged memos.
-    page.locator('#btn-study').click();page.get_by_text('모든 메모방 (제외한 1개 빼고)').click()
+    page.locator('#btn-study').click();page.get_by_text('모든 메모방 (제외한 2개 빼고)').click()
     assert '메모 7개' in page.locator('.sheet p').first.inner_text()
     page.locator('#study-all').check();page.locator('[data-mode=type]').click()
     page.locator('#study-input').wait_for()
@@ -126,7 +180,7 @@ def main():
                 page.locator('#btn-study').click()
                 page.get_by_text('#공부 라벨 메모방').click()
                 page.locator('[data-mode=choice]').wait_for()
-                assert '메모 6개' in page.locator('.sheet p').first.inner_text()
+                assert '메모 5개' in page.locator('.sheet p').first.inner_text()  # plain sentence h2 is left to the AI
                 page.wait_for_timeout(500);page.screenshot(path=str(artifact/f'{name}-modes.png'))
                 page.locator('[data-mode=choice]').click()
                 seen=0
@@ -143,11 +197,11 @@ def main():
                     else:
                         page.locator('[data-flip]').click();page.locator('[data-g=good]').click()
                     assert seen<20
-                assert seen==6,seen
+                assert seen==5,seen
                 page.locator('.study-score').wait_for()
                 page.wait_for_timeout(500);page.screenshot(path=str(artifact/f'{name}-result.png'))
                 state=json.loads(page.evaluate("localStorage.getItem('memotalk.study.v1')"))
-                assert set(state)=={'h1','h2','h3','h5','e1','e2'},state
+                assert set(state)=={'h1','h3','h5','e1','e2'},state
                 assert page.evaluate("JSON.parse(localStorage.getItem('memotalk.v1')).msgs.history[0].text")=='훈민정음은 **세종대왕**이 1443년에 창제했다.'
                 page.locator('[data-close]').click()
                 # Fill-in: the marked word is asked and typing it (with a particle) is accepted.
@@ -171,11 +225,12 @@ def main():
                 assert typed==2,typed
                 page.locator('.study-missed .item').first.click()
                 page.locator('#room-name').wait_for()
+                vocab_checks(page)
                 if name=='desktop':ai_checks(page)
                 ctx.close()
             browser.close()
     finally:
         httpd.shutdown()
     assert not errors,errors
-    print('STUDY BROWSER PASS: scope menu, choice, fill-in, flash cards, schedule saved, memos untouched, links/lists left out, AI questions with excluded rooms, cache reuse and wrong-key fallback.')
+    print('STUDY BROWSER PASS: scope menu, choice, fill-in, flash cards, schedule saved, memos untouched, links/lists left out, vocab terms from comments/next lines/hanja, private/schedule/to-do memos skipped, per-memo exclusion, AI questions with excluded rooms, cache reuse and wrong-key fallback.')
 main()

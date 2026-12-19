@@ -1,8 +1,6 @@
 name: Verify and publish Windows 17.5.12
 on:
-  push:
-    branches: [claude/project-thread-xenkf8]
-    paths: ['app-info.json']
+  # Published once from claude/project-thread-xenkf8 (9832c9a); manual re-runs only.
   workflow_dispatch:
 permissions:
   contents: write

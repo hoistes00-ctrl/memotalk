@@ -1,0 +1,116 @@
+name: Verify and publish Modutalk Android 17.5.13
+
+on:
+  push:
+    branches: ['claude/project-thread-xenkf8']
+    paths: ['release-candidate/Modutalk-Android-17.5.13.apk']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: modutalk-android-17-5-13
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'hoistes00-ctrl/memotalk' && github.ref == 'refs/heads/claude/project-thread-xenkf8'
+    runs-on: ubuntu-24.04
+    outputs:
+      matching: ${{ steps.package.outputs.matching }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Check Android version picker and shared UI
+        run: |
+          python3 scripts/sync-app-info.py --check
+          python3 scripts/build-obsidian-view.py --check
+          node tests/check-ui.mjs
+          node --test tests/*.test.cjs
+      - name: Exercise multi-selection with phone and tablet touch layouts
+        run: |
+          python3 -m pip install playwright
+          python3 -m playwright install --with-deps chromium
+          python3 tests/mobile-multi-select.py
+          python3 tests/study-browser.py
+      - name: Verify the locally signed Android 17.5.13 APK
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          mkdir -p android-stage
+          apk=release-candidate/Modutalk-Android-17.5.13.apk
+          (cd release-candidate && grep -F ' Modutalk-Android-17.5.13.apk' SHA256SUMS-Android.txt | sed 's/\r$//' | sha256sum -c -)
+          gradle -p android --no-daemon testSharingPreviewUnitTest
+          for file in release-candidate/Modutalk-Android-17.5.12.apk "$apk"; do
+            "$signer" verify --print-certs "$file" | grep -Fx 'Signer #1 certificate SHA-256 digest: 2ac9518dd20995d5caf191522e81e5f18048ab3c956b196f825bf6020bea6b1a'
+          done
+          "$aapt" dump badging "$apk" > /tmp/modutalk-apk-badging
+          grep -F "package: name='kr.memotalk.app.sharingpreview5.syncfix' versionCode='38' versionName='17.5.13'" /tmp/modutalk-apk-badging
+          python tests/check-android-package.py "$apk" --windows-crlf
+          cp "$apk" android-stage/Modutalk-Android-17.5.13.apk
+          echo 'matching=true' >> "$GITHUB_OUTPUT"
+      - name: Enable disposable emulator access
+        if: steps.package.outputs.matching == 'true'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify in-place upgrade from 17.5.12
+        if: steps.package.outputs.matching == 'true'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: node tests/verify-android-upgrade-17_5_13.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Modutalk-Android-17.5.13
+          if-no-files-found: error
+          path: android-stage/*.apk
+
+  publish:
+    needs: verify
+    if: needs.verify.outputs.matching == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Modutalk-Android-17.5.13
+      - name: Add the verified Android APK to the existing 17.5.13 release without replacing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=modutalk-v17.5.13
+          sha256sum Modutalk-Android-17.5.13.apk > SHA256SUMS-Android.txt
+          state=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets)
+          if [ "$(echo "$state" | jq '.isDraft or .isPrerelease')" != false ]; then echo 'Release must be stable.'; exit 1; fi
+          if echo "$state" | jq -e '.assets[] | select(.name=="Modutalk-Android-17.5.13.apk" or .name=="SHA256SUMS-Android.txt")' >/dev/null; then
+            echo 'Android asset already exists. Existing assets will not be modified.'; exit 1
+          fi
+          gh release upload "$tag" Modutalk-Android-17.5.13.apk SHA256SUMS-Android.txt --repo "$GITHUB_REPOSITORY"
+          size=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[]|select(.name=="Modutalk-Android-17.5.13.apk").size')
+          [ "$size" = "$(stat -c %s Modutalk-Android-17.5.13.apk)" ]
