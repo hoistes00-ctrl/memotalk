@@ -65,7 +65,8 @@ async function inWebView(task) {
       });
       return result;
     }
-    await until(() => evaluate(`Boolean(document.querySelector('#btn-new') && JSON.parse(localStorage.getItem('memotalk.v1') || '{}').seeded)`));
+    // The bundled dictionary makes the inline app script large: wait until it has run, not only until static markup exists.
+    await until(() => evaluate(`Boolean(document.readyState === 'complete' && document.querySelector('#btn-new') && JSON.parse(localStorage.getItem('memotalk.v1') || '{}').seeded)`));
     return await task(evaluate);
   } finally {
     socket?.close();
