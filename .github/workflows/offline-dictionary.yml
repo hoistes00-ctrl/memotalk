@@ -76,7 +76,9 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
           npm ci
-          npx electron-builder --win portable --publish never -c.appId=kr.memotalk.dictionarypreview -c.productName=ModutalkDictionary -c.portable.artifactName=Modutalk-Dictionary-Windows.exe
+          npx electron-builder --win portable --publish never
+      - name: Exercise offline lookup in packaged Windows app
+        run: node tests/windows-layout-packaged.cjs windows/dist/win-unpacked/ModutalkDictionary.exe --dictionary
       - uses: actions/upload-artifact@v4
         with:
           name: Modutalk-Dictionary-Windows

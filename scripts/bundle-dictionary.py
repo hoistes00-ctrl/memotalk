@@ -45,6 +45,11 @@ if a.preview=='windows':
  j=json.loads(read(info))
  j.update(windowsProfile='modutalk-dictionary-preview',displayName='모두톡 사전 시험판')
  write(info,json.dumps(j,ensure_ascii=False))
+ pkg=root/'windows/package.json'
+ config=json.loads(read(pkg))
+ config['build'].update(appId='kr.memotalk.dictionarypreview',productName='ModutalkDictionary')
+ config['build']['portable']['artifactName']='Modutalk-Dictionary-Windows.exe'
+ write(pkg,json.dumps(config,ensure_ascii=False,indent=2))
  write(ui,page)
 elif a.preview=='android':
  f=root/'android/app/build.gradle'
