@@ -151,15 +151,21 @@ function findMemoExpression() {
     console.log('DATA PASS: the original room ID and memo were read back unchanged on 17.5.15.');
     assert.ok(await evaluate(`Boolean(document.querySelector('#room-select-copy') && document.querySelector('#msg-select-copy'))`),
       'Both 17.5.15 bulk-copy actions must exist');
-    assert.ok(await evaluate(`(() => {
+    const statusCheck = JSON.parse(await evaluate(`(() => {
       const toggle = document.querySelector('#file-sync-toggle');
       const list = document.querySelector('#list');
       const top = list.getBoundingClientRect().top;
       toggle.click();
       const opened = toggle.getAttribute('aria-expanded') === 'true' && !document.querySelector('#file-sync-detail').hidden;
+      const openTop = list.getBoundingClientRect().top;
       toggle.click();
-      return opened && top === list.getBoundingClientRect().top;
-    })()`), 'Expanding status details does not move the list');
+      const closedTop = list.getBoundingClientRect().top;
+      return JSON.stringify({ opened, top, openTop, closedTop, label: document.querySelector('#file-sync-state')?.textContent,
+        view: document.querySelector('#app')?.dataset.view, scrollY: window.scrollY,
+        lexicon: document.querySelector('#btn-lexicon')?.getBoundingClientRect().height });
+    })()`));
+    assert.ok(statusCheck.opened && statusCheck.top === statusCheck.openTop && statusCheck.top === statusCheck.closedTop,
+      'Expanding status details does not move the list: ' + JSON.stringify(statusCheck));
     await evaluate("document.getElementById('btn-lexicon').click();true");
     await until(()=>evaluate("!!document.querySelector('.lex [data-near] button')"));
     await evaluate("document.querySelector('.lex input[type=search]').value='마음';document.querySelector('.lex form').requestSubmit();true");
