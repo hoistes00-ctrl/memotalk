@@ -3377,6 +3377,85 @@ const ModuLex = (() => {
     if(!node)return null;
     try{if(!bundled){bundled=JSON.parse(node.textContent);node.textContent='';}return bundled;}catch{return null;}
   }
+
+  // Online dictionary: anonymous, explicitly submitted English lookups only.
+  // Remote HTML stays in an inert template and only bounded plain text is rendered.
+  const onlineWord=q=>/^[a-z][a-z' -]{0,79}$/i.test(q);
+  const posNames={Noun:'명사',Verb:'동사',Adjective:'형용사',Adverb:'부사',Pronoun:'대명사',Preposition:'전치사',Conjunction:'접속사',Interjection:'감탄사',Determiner:'한정사',Article:'관사',Numeral:'수사',Phrase:'구',Proverb:'속담','Proper noun':'고유명사',Particle:'불변화사',Prefix:'접두사',Suffix:'접미사',Idiom:'관용어'};
+  const clean=(e,limit=600)=>(typeof e==='string'?e:e?.textContent||'').replace(/\s+/g,' ').trim().slice(0,limit);
+  function directText(e){
+    const copy=e.cloneNode(true);
+    copy.querySelectorAll('dl,ul,ol,table,style,script,.reference,.citation-whole,.mw-editsection').forEach(n=>n.remove());
+    return clean(copy);
+  }
+  function wikiParse(html,lang){
+    const template=document.createElement('template');template.innerHTML=html;
+    const body=template.content.querySelector('.mw-parser-output');if(!body)return [];
+    const out=[];let active=false,pos='',kind='',posLevel=0,last=null;
+    const add=(label,lines)=>{const defs=[...new Set(lines.filter(Boolean))].slice(0,24);if(defs.length&&out.length<48){const row={label,defs};out.push(row);return row;}return null;};
+    for(const node of body.children){
+      const h=node.matches('h2,h3,h4,h5,h6')?node:node.matches('.mw-heading')?node.querySelector('h2,h3,h4,h5,h6'):null;
+      if(h){
+        const level=Number(h.tagName[1]),title=clean(h);
+        if(level===2){if(active)break;active=title===(lang==='ko'?'영어':'English');pos='';continue;}
+        if(!active)continue;
+        const mapped=lang==='ko'?(/^(명사|동사|형용사|부사|대명사|전치사|접속사|감탄사|관사|수사|숙어|구|타동사|자동사|고유명사|접두사|접미사)(?:\s*\(.*\))?$/.test(title)?title:''):posNames[title];
+        if(mapped){pos=mapped;posLevel=level;kind='definition';last=null;}
+        else if(/^(Etymology|어원)(?:\s*\d+)?$/.test(title)){kind='origin';pos='';}
+        else if(/^(Pronunciation|발음)(?:\s*\d+)?$/.test(title)){kind='pronunciation';}
+        else if(title==='Translations'&&pos){kind='translations';}
+        else{kind='other';if(level<=posLevel)pos='';}
+        continue;
+      }
+      if(!active)continue;
+      if(lang==='ko'){
+        if(node.matches('ol')&&pos&&kind==='definition'){
+          last=add(pos,[...node.children].filter(e=>e.matches('li')).map(directText).filter(t=>/[가-힣]/.test(t)));
+        }else if(node.matches('p')&&pos&&kind==='definition'&&/[가-힣]/.test(clean(node))&&!node.querySelector('.headword-line')){
+          last=add(pos,[directText(node)]);
+        }else if(node.matches('dl')&&last&&kind==='definition'){
+          const examples=[...node.querySelectorAll('li')].map(directText).filter(t=>t.length>3&&t.length<=160&&/[a-z]/i.test(t)&&/[가-힣]/.test(t)&&!/(따옴|출처|©)/.test(t)).slice(0,3);
+          if(examples.length)last.defs.push(...examples.map(t=>'예: '+t));
+        }else if(node.matches('ul')){
+          for(const li of node.children){const t=directText(li);if(/^어원\s*[:：]/.test(t))add('어원',[t.replace(/^어원\s*[:：]\s*/, '')]);}
+        }
+        if(node.matches('dl,table,ul')&&node.querySelector('.IPA'))add('발음',[...node.querySelectorAll('.IPA')].map(e=>clean(e,100)));
+      }else{
+        if(kind==='definition'&&pos&&node.matches('ol')){
+          const lines=[];
+          for(const li of [...node.children].filter(e=>e.matches('li')).slice(0,18)){
+            const d=directText(li);if(!d)continue;
+            lines.push(d);
+            for(const ex of [...li.querySelectorAll('.h-usage-example .usex-text')].slice(0,2)){
+              const t=clean(ex,160);if(t)lines.push('예: '+t);
+            }
+          }
+          add(pos+' · 영영 풀이',lines);
+        }else if(kind==='origin'&&node.matches('p'))add('어원 · 영어',[directText(node)]);
+        else if(kind==='pronunciation'&&node.matches('ul,dl,p'))add('발음',[...node.querySelectorAll('.IPA')].map(e=>clean(e,100)));
+        else if(kind==='translations'&&pos){
+          const tables=node.matches('table.translations')?[node]:[...node.querySelectorAll('table.translations')];
+          for(const table of tables){
+            const terms=[...table.querySelectorAll('li')].filter(li=>/^Korean\s*:/.test(clean(li))).flatMap(li=>[...li.querySelectorAll('[lang="ko"]')].map(e=>clean(e,120))).filter(t=>/[가-힣]/.test(t));
+            if(terms.length)add(pos+' · 영한 번역',[terms.join(', ')+(table.dataset.gloss?' — '+clean(table.dataset.gloss,180):'')]);
+          }
+        }
+      }
+    }
+    return out;
+  }
+  async function wikiLookup(word,lang,signal){
+    const url=new URL('https://'+lang+'.wiktionary.org/w/api.php');
+    url.search=new URLSearchParams({action:'parse',page:word,prop:'text|revid',format:'json',formatversion:'2',origin:'*',redirects:'1',disabletoc:'1'});
+    const response=await fetch(url,{signal,credentials:'omit',referrerPolicy:'no-referrer',headers:{'Api-User-Agent':'Modutalk/17.5.14 (https://github.com/hoistes00-ctrl/memotalk)'}});
+    if(!response.ok)throw Error('HTTP '+response.status);
+    const raw=await response.text();if(raw.length>4000000)throw Error('사전 응답 크기 제한');
+    const data=JSON.parse(raw);
+    if(data.error?.code==='missingtitle')return {lang,word,rows:[]};
+    if(typeof data.parse?.text!=='string')throw Error('사전 응답 오류');
+    return {lang,word:data.parse.title||word,revision:data.parse.revid,rows:wikiParse(data.parse.text,lang)};
+  }
+
   async function mount(root,{pack=null,context='',close,insert,initial='',onCopy}={}){
     root.classList.add('lex');
     const local=!!pack;
@@ -3384,7 +3463,7 @@ const ModuLex = (() => {
     const $=sel=>root.querySelector(sel);
     root.innerHTML=`<header><h2>영어 · 한국어 사전</h2>${close?'<button data-close>닫기</button>':''}</header>
     <form><input type="search" placeholder="단어나 표현을 입력하세요" aria-label="사전 검색어" autocapitalize="off" autocomplete="off" spellcheck="false" maxlength="120"><button class="lx-fill">검색</button></form>
-    <div class="lx-chips" data-context></div><div class="lx-status" role="status"></div><div data-result></div>
+    <div class="lx-chips" data-context></div><label style="display:flex;align-items:center;gap:6px;font-size:12px;margin:6px 0"><input type="checkbox" data-online checked> 영어 온라인 검색 (검색어만 위키낱말사전 전송)</label><div class="lx-status" role="status"></div><div data-result></div>
     <div class="lx-chips" data-near></div>
     <details data-manage><summary>${local?'사전 파일 저장':'사전 파일 관리'}</summary>
     <p data-count></p>
@@ -3393,7 +3472,7 @@ const ModuLex = (() => {
     <p data-file-status role="status"></p></details>${sources}`;
     const field=$('input[type=search]'),result=$('[data-result]'),status=$('.lx-status'),near=$('[data-near]'),manage=$('[data-manage]');
     if(close)$('[data-close]').onclick=close;
-    let meta=pack?.meta,rev=0,timer;
+    let meta=pack?.meta,rev=0,timer,onlineController;
     const current=()=>meta||fallback?.meta;
     const cache=new Map();
     function stats(){
@@ -3410,11 +3489,11 @@ const ModuLex = (() => {
       if(cache.size>=4)cache.delete(cache.keys().next().value);
       cache.set(k,d);return d;
     }
-    function choose(word){field.value=word;clearTimeout(timer);lookup();}
+    function choose(word,explicit=false){field.value=word;clearTimeout(timer);lookup(explicit);}
     function chips(el,words){
       el.replaceChildren();
       for(const word of words){
-        const b=document.createElement('button');b.textContent=word;b.onclick=()=>choose(word);el.append(b);
+        const b=document.createElement('button');b.textContent=word;b.onclick=()=>choose(word,true);el.append(b);
       }
     }
     const tokens=[...new Set(context.slice(0,24000).match(/[a-zA-Z]+(?:['’-][a-zA-Z]+)*|[가-힣]+/g)||[])].slice(0,120);
@@ -3438,10 +3517,11 @@ const ModuLex = (() => {
       if(insert){const b=document.createElement('button');b.textContent='메모 입력창에 넣기';b.onclick=()=>insert(word.length<=40?'**'+word+'**'+memo.slice(word.length):memo);controls.append(b);}
       item.append(controls);result.append(item);
     }
-    async function lookup(){
+    async function lookup(explicit=false){
+      onlineController?.abort();
       const ticket=++rev;
       const q=norm(field.value);result.replaceChildren();near.replaceChildren();status.textContent='';
-      if(!current()){status.textContent='사전 파일을 먼저 가져오세요.';manage.open=true;return;}
+      if(!current()&&!onlineWord(q)){status.textContent='사전 파일을 먼저 가져오세요.';manage.open=true;return;}
       if(!q){status.textContent=local?'위 단어를 누르거나 검색어를 입력하세요.':tokens.length?'메모에서 찾을 단어를 선택하세요.':'추천 검색어';if(!local)chips(near,['하늘','마음','나무','의리','reluctant','ephemeral']);return;}
       try{
         let found=false,related=[];
@@ -3464,12 +3544,46 @@ const ModuLex = (() => {
           }
           if(q!==word||/^[가-힣]/.test(word))break;
         }
-        if(!found)status.textContent='일치하는 항목이 없습니다. 기본형이나 다른 표현으로 찾아보세요.';
+        if(explicit&&onlineWord(q)&&$('[data-online]').checked&&navigator.onLine!==false){
+          const controller=new AbortController();onlineController=controller;
+          const remote=document.createElement('div');remote.dataset.onlineResult='';result.prepend(remote);
+          status.textContent='온라인 사전 검색 중 · 아래에 오프라인 결과가 표시됩니다.';
+          const timeout=setTimeout(()=>controller.abort(),15000);
+          try{
+            const replies=await Promise.allSettled(['ko','en'].map(lang=>wikiLookup(q,lang,controller.signal)));
+            if(ticket!==rev||!root.isConnected)return;
+            const entries=replies.filter(x=>x.status==='fulfilled'&&x.value.rows.length).map(x=>x.value);
+            let korean=false;
+            for(const entry of entries){
+              const source=entry.lang==='ko'?'한국어 위키낱말사전':'영어 위키낱말사전';
+              const url='https://'+entry.lang+'.wiktionary.org/wiki/'+encodeURIComponent(entry.word.replace(/ /g,'_'));
+              const h=document.createElement('h3');h.textContent=source+' · '+entry.word;remote.append(h);
+              const sourceLink=document.createElement('a');sourceLink.href=url;sourceLink.target='_blank';sourceLink.rel='noopener noreferrer';sourceLink.textContent='원문 및 기여자 · CC BY-SA 4.0';remote.append(sourceLink);
+              for(const row of entry.rows){
+                if(entry.lang==='ko'&&!/^(어원|발음)/.test(row.label)||row.label.includes('영한 번역'))korean=true;
+                const item=document.createElement('article');
+                const tag=document.createElement('span');tag.className='lx-tag';tag.textContent=row.label;item.append(tag);
+                const list=document.createElement('ol');list.className='lx-gloss';for(const def of row.defs){const li=document.createElement('li');li.textContent=def;list.append(li);}item.append(list);
+                const memo=entry.word+'\n'+row.label+'\n'+row.defs.join('\n')+'\n'+source+' · '+url+' · CC BY-SA 4.0 (발췌)';
+                const controls=document.createElement('div');controls.className='lx-tools';
+                const copy=document.createElement('button');copy.textContent='뜻 복사';copy.onclick=()=>onCopy?onCopy(memo):navigator.clipboard.writeText(memo).catch(()=>{});controls.append(copy);
+                if(insert){const b=document.createElement('button');b.textContent='메모 입력창에 넣기';b.onclick=()=>insert(memo);controls.append(b);}
+                item.append(controls);remote.append(item);
+              }
+            }
+            status.textContent=entries.length?(korean?'온라인 사전 · 뜻과 어원은 자료에 있는 항목만 표시합니다.':'한국어 온라인 뜻 없음 · 영영 풀이와 오프라인 뜻을 참고하세요.'):(replies.some(r=>r.status==='rejected')?'온라인 사전에 연결하지 못했습니다. 오프라인 결과를 확인하세요.':'온라인 일치 항목 없음 · 오프라인 결과를 확인하세요.');
+            if(!entries.length)remote.remove();
+            if(found&&entries.length){const h=document.createElement('h3');h.textContent='오프라인 뜻 · 보조 자료';remote.after(h);}
+          }finally{clearTimeout(timeout);}
+        }else if(explicit&&onlineWord(q)&&$('[data-online]').checked&&navigator.onLine===false){
+          status.textContent='인터넷 연결 없음 · 오프라인 사전';
+        }else if(!found)status.textContent='일치하는 항목이 없습니다. 기본형이나 다른 표현으로 찾아보세요.';
         if(related.length){const p=document.createElement('div');p.className='lx-hint';p.textContent='같은 글자로 시작하는 말';result.append(p);chips(near,related);}
       }catch{if(ticket===rev)status.textContent='사전을 읽지 못했습니다. 최신 Chrome 또는 Edge에서 다시 열거나 파일을 확인하세요.';}
     }
-    $('form').onsubmit=e=>{e.preventDefault();clearTimeout(timer);lookup();};
-    field.oninput=()=>{rev++;clearTimeout(timer);timer=setTimeout(lookup,220);};
+    $('form').onsubmit=e=>{e.preventDefault();clearTimeout(timer);lookup(true);};
+    field.oninput=()=>{onlineController?.abort();rev++;clearTimeout(timer);timer=setTimeout(()=>lookup(),220);};
+    $('[data-online]').onchange=()=>lookup();
     if(!local){
       try{meta=await read('meta');}catch{$('[data-file-status]').textContent='기기 저장소를 열 수 없습니다.';}
       const uploader=$('.lx-file'),remove=$('[data-remove]'),report=s=>$('[data-file-status]').textContent=s;
