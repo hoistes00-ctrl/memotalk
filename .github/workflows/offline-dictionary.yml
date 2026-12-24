@@ -1,7 +1,8 @@
-name: Offline dictionary preview
+name: Modutalk 17.5.13 official in-place dictionary update
 on:
   push:
     branches: [feature/offline-dictionary-ko-en]
+    paths: ["app-info.json", ".github/workflows/offline-dictionary.yml", "release-candidate/Modutalk-Android-17.5.13.apk", "scripts/bundle-dictionary.py", "tests/windows-layout-packaged.cjs", "tests/verify-android-upgrade-17_5_13.cjs"]
 permissions:
   contents: read
 jobs:
@@ -52,14 +53,12 @@ jobs:
           python3 -m pip install playwright
           python3 -m playwright install chromium
           python3 tests/offline-dictionary.py Modutalk-Offline.html
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Modutalk-Web-Offline
-          path: Modutalk-Offline.html
   windows:
     needs: verify
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 22
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -70,28 +69,81 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Modutalk-KO-EN
-      - run: python scripts/bundle-dictionary.py pack.json --preview windows
-      - working-directory: windows
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Build official setup and portable packages using the existing profile
         run: |
+          node --test tests/*.test.cjs
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/bundle-dictionary.py pack.json --native
+          if ($LASTEXITCODE) { exit 1 }
+          Set-Location windows
           npm ci
-          npx electron-builder --win portable --publish never
-      - name: Exercise offline lookup in packaged Windows app
-        run: node tests/windows-layout-packaged.cjs windows/dist/win-unpacked/ModutalkDictionary.exe --dictionary
+          if ($LASTEXITCODE) { exit 1 }
+          npx electron-builder --win nsis portable --publish never
+      - name: Check dictionary in packaged desktop app
+        run: node tests/windows-layout-packaged.cjs "windows/dist/win-unpacked/모두톡.exe" --dictionary
+      - name: Install 17.5.12 and upgrade it while preserving notes, comments and folder settings
+        run: |
+          $old = Join-Path $env:RUNNER_TEMP 'old.exe'
+          Invoke-WebRequest 'https://github.com/hoistes00-ctrl/memotalk/releases/download/modutalk-v17.5.12/Modutalk-Setup-17.5.12-x64.exe' -OutFile $old
+          if ((Get-FileHash $old).Hash -ne 'dc938e59272246fff62b41df16f8edf8c4246011d2003423ba2c07f7360b5f98') { throw 'Unexpected baseline installer' }
+          $dest = Join-Path $env:RUNNER_TEMP 'Modutalk-upgrade'
+          $installer = Start-Process -FilePath $old -ArgumentList '/S', "/D=$dest" -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { throw 'Baseline install failed' }
+          node tests/windows-layout-packaged.cjs "$dest/모두톡.exe" --dictionary --upgrade windows/dist/Modutalk-Setup-17.5.13-x64.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: Modutalk-Dictionary-Windows
-          path: windows/dist/Modutalk-Dictionary-Windows.exe
+          name: Modutalk-Windows-17.5.13
           if-no-files-found: error
-  android:
-    needs: verify
+          path: |
+            windows/dist/Modutalk-Setup-17.5.13-x64.exe
+            windows/dist/Modutalk-Portable-17.5.13-x64.exe
+  publish-windows:
+    needs: windows
     runs-on: ubuntu-24.04
-    timeout-minutes: 16
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Modutalk-Windows-17.5.13
+          path: stage
+      - name: Publish the stable release without replacing any prior binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd stage
+          tag=modutalk-v17.5.13
+          for binary in Modutalk-{Setup,Portable}-17.5.13-x64.exe; do
+            test "$(head -c 2 "$binary")" = MZ
+          done
+          sha256sum *.exe > SHA256SUMS-Windows.txt
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets,isDraft,isPrerelease > "$RUNNER_TEMP/current.json"; then
+            jq -e '(.isDraft==false and .isPrerelease==false) and ([.assets[].name] | contains(["Modutalk-Setup-17.5.13-x64.exe","Modutalk-Portable-17.5.13-x64.exe","SHA256SUMS-Windows.txt"]))' "$RUNNER_TEMP/current.json"
+            exit 0
+          fi
+          gh release create "$tag" *.exe SHA256SUMS-Windows.txt --target "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" --title "모두톡 17.5.13 · 오프라인 사전" --notes-file ../docs/17.5.13-release.ko.md
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > "$RUNNER_TEMP/verified.json"
+          for file in *.exe SHA256SUMS-Windows.txt; do
+            digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+            jq -e --arg file "$file" --arg digest "$digest" '(.draft==false and .prerelease==false) and any(.assets[]; .name==$file and .digest==$digest)' "$RUNNER_TEMP/verified.json"
+          done
+  android:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    outputs:
+      signed: ${{ steps.sign.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -102,13 +154,107 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Modutalk-KO-EN
-      - run: |
-          python3 scripts/bundle-dictionary.py pack.json --preview android
-          gradle -p android --no-daemon assembleDebug
-          cp android/app/build/outputs/apk/debug/app-debug.apk Modutalk-Dictionary-Android.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify Modutalk-Dictionary-Android.apk
+      - name: Assemble the existing package ID without any fallback signing key
+        run: |
+          set -euo pipefail
+          python3 scripts/bundle-dictionary.py pack.json --native
+          gradle -p android --no-daemon -PmodutalkUnsignedUpdate=true testSharingPreviewUnitTest assembleSharingPreview
+          mkdir -p android-stage
+          cp android/app/build/outputs/apk/sharingPreview/*-unsigned.apk unsigned.apk
+          python3 tests/check-android-package.py unsigned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging unsigned.apk > "$RUNNER_TEMP/version"
+          grep -F "package: name='kr.memotalk.app.sharingpreview5.syncfix' versionCode='38' versionName='17.5.13'" "$RUNNER_TEMP/version"
+      - name: Sign only with the configured owner key or accept the owner's locally signed update
+        id: sign
+        env:
+          KEYSTORE_B64: ${{ secrets.MEMOTALK_ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PW: ${{ secrets.MEMOTALK_ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.MEMOTALK_ANDROID_KEY_ALIAS }}
+          KEY_PW: ${{ secrets.MEMOTALK_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          apk=Modutalk-Android-17.5.13.apk
+          if [ -f "release-candidate/$apk" ]; then
+            cp "release-candidate/$apk" "android-stage/$apk"
+          elif [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PW" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PW" ]; then
+            umask 077
+            key="$RUNNER_TEMP/owner.jks"
+            trap 'rm -f "$key"' EXIT
+            printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 --decode > "$key"
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KEYSTORE_PW --key-pass env:KEY_PW --out "android-stage/$apk" unsigned.apk
+          else
+            echo '::notice::The owner signing configuration is incomplete. A local owner signature is required.'
+            echo 'signed=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo 'signed=true' >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
+        if: always() && steps.sign.outputs.signed != 'true'
         with:
-          name: Modutalk-Dictionary-Android
-          path: Modutalk-Dictionary-Android.apk
+          name: Android-signing-input-17.5.13
+          path: unsigned.apk
+          retention-days: 14
+          if-no-files-found: ignore
+      - name: Verify package, signer, version and every packaged source
+        if: steps.sign.outputs.signed == 'true'
+        run: |
+          set -euo pipefail
+          apk=android-stage/Modutalk-Android-17.5.13.apk
+          old=release-candidate/Modutalk-Android-17.5.12.apk
+          curl -fLsS --retry 3 "https://github.com/hoistes00-ctrl/memotalk/releases/download/modutalk-v17.5.12/Modutalk-Android-17.5.12.apk" -o "$old"
+          echo "e3183c50bff3252127f3dac11769253cacd600534f3513d3b6d0c0ab8d513f8e  $old" | sha256sum -c -
+          for item in "$old" "$apk"; do
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$item" | grep -Fx 'Signer #1 certificate SHA-256 digest: 2ac9518dd20995d5caf191522e81e5f18048ab3c956b196f825bf6020bea6b1a'
+          done
+          python3 tests/check-android-package.py "$apk"
+          python3 - <<'PY'
+          import zipfile,hashlib
+          def contents(file):
+              with zipfile.ZipFile(file) as z:
+                  assert len(z.namelist())==len(set(z.namelist()))
+                  return {k:hashlib.sha256(z.read(k)).digest() for k in z.namelist() if not k.startswith('META-INF/')}
+          assert contents('unsigned.apk')==contents('android-stage/Modutalk-Android-17.5.13.apk')
+          PY
+      - name: Prepare disposable Android device
+        if: steps.sign.outputs.signed == 'true'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        if: steps.sign.outputs.signed == 'true'
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: node tests/verify-android-upgrade-17_5_13.cjs
+      - uses: actions/upload-artifact@v4
+        if: steps.sign.outputs.signed == 'true'
+        with:
+          name: Modutalk-Android-17.5.13
+          path: android-stage/*.apk
           if-no-files-found: error
+  publish-android:
+    needs: [publish-windows, android]
+    if: needs.android.outputs.signed == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Modutalk-Android-17.5.13
+      - name: Add only the verified in-place Android update
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk=Modutalk-Android-17.5.13.apk
+          tag=modutalk-v17.5.13
+          sha256sum "$apk" > SHA256SUMS-Android.txt
+          gh release upload "$tag" "$apk" SHA256SUMS-Android.txt --repo "$GITHUB_REPOSITORY"
+          digest="sha256:$(sha256sum "$apk" | cut -d' ' -f1)"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" | jq -e --arg apk "$apk" --arg digest "$digest" 'any(.assets[]; .name==$apk and .digest==$digest and .size<=67108864)'

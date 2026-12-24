@@ -47,7 +47,12 @@ android {
             applicationIdSuffix migrationPreview ? '.sharingpreview5.syncfix' : '.sharingpreview5'
             manifestPlaceholders = [applicationLabel:appInfo.displayName]
             matchingFallbacks = ['debug']
-            signingConfig canSignRelease ? signingConfigs.release : signingConfigs.debug
+            // A production candidate is signed separately and checked against the last public certificate.
+            if (project.hasProperty('modutalkUnsignedUpdate')) {
+                signingConfig null
+            } else {
+                signingConfig canSignRelease ? signingConfigs.release : signingConfigs.debug
+            }
         }
         release {
             minifyEnabled false

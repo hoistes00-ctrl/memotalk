@@ -1,10 +1,10 @@
-"""Embed a local pack in the runnable web build, optionally stage isolated native builds."""
+"""Embed a local pack in the runnable web build, stage the native in-place update without changing app identity."""
 from pathlib import Path
 import argparse,json,re,sys
 p=argparse.ArgumentParser()
 p.add_argument('data',type=Path)
 p.add_argument('--web',type=Path)
-p.add_argument('--preview',choices=['windows','android'])
+p.add_argument('--native',action='store_true')
 a=p.parse_args()
 root=Path(__file__).resolve().parents[1]
 raw=a.data.read_text(encoding='utf-8')
@@ -40,21 +40,8 @@ if a.web:
   });
 function scheduleAppUpdatePrompt()""")
  write(a.web,web)
-if a.preview=='windows':
- info=root/'windows/app-info.json'
- j=json.loads(read(info))
- j.update(windowsProfile='modutalk-dictionary-preview',displayName='모두톡 사전 시험판')
- write(info,json.dumps(j,ensure_ascii=False))
- pkg=root/'windows/package.json'
- config=json.loads(read(pkg))
- config['build'].update(appId='kr.memotalk.dictionarypreview',productName='ModutalkDictionary')
- config['build']['portable']['artifactName']='Modutalk-Dictionary-Windows.exe'
- write(pkg,json.dumps(config,ensure_ascii=False,indent=2))
+if a.native:
+ # Only stage generated assets. Never rewrite the profile, application ID or signing configuration.
  write(ui,page)
-elif a.preview=='android':
- f=root/'android/app/build.gradle'
- text=read(f).replace("applicationIdSuffix '.test'","applicationIdSuffix '.dictionarypreview'").replace(' 업데이트 시험판',' 사전 시험판')
- assert "applicationIdSuffix '.dictionarypreview'" in text
- write(f,text)
  write(root/'android/app/src/main/assets/index.html',page)
 print(pack['meta'])
