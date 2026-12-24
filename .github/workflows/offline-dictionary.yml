@@ -1,0 +1,112 @@
+name: Offline dictionary preview
+on:
+  push:
+    branches: [feature/offline-dictionary-ko-en]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          python3 scripts/sync-app-info.py --check
+          python3 scripts/build-obsidian-view.py --check
+          node tests/check-ui.mjs
+          node --test tests/*.test.cjs
+      - uses: actions/checkout@v4
+        with:
+          repository: spellcheck-ko/korean-dict-nikl-stdict
+          ref: 3bac283568a6a2ef5e2645a752fd011de56893a2
+          path: inputs/stdict
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: garfieldnate/kengdic
+          ref: 793de2369c9a98b944154eb4695d26854d2de59b
+          path: inputs/kengdic
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: mete0r/hypua2jamo
+          ref: cf030e6997529a49d67234e2f611f5b9a0af2b34
+          path: inputs/jamo
+          persist-credentials: false
+      - name: Build offline dictionary and portable web app
+        run: |
+          (cd inputs && python3 ../scripts/dictionary-source.py)
+          python3 scripts/bundle-dictionary.py inputs/pack.json --web Modutalk-Offline.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Modutalk-KO-EN
+          path: inputs/pack.json
+          retention-days: 7
+      - name: Check offline touch and desktop workflows
+        run: |
+          python3 -m pip install playwright
+          python3 -m playwright install chromium
+          python3 tests/offline-dictionary.py Modutalk-Offline.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Modutalk-Web-Offline
+          path: Modutalk-Offline.html
+  windows:
+    needs: verify
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: Modutalk-KO-EN
+      - run: python scripts/bundle-dictionary.py pack.json --preview windows
+      - working-directory: windows
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npm ci
+          npx electron-builder --win portable --publish never -c.appId=kr.memotalk.dictionarypreview -c.productName=ModutalkDictionary -c.portable.artifactName=Modutalk-Dictionary-Windows.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Modutalk-Dictionary-Windows
+          path: windows/dist/Modutalk-Dictionary-Windows.exe
+          if-no-files-found: error
+  android:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: actions/download-artifact@v4
+        with:
+          name: Modutalk-KO-EN
+      - run: |
+          python3 scripts/bundle-dictionary.py pack.json --preview android
+          gradle -p android --no-daemon assembleDebug
+          cp android/app/build/outputs/apk/debug/app-debug.apk Modutalk-Dictionary-Android.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify Modutalk-Dictionary-Android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Modutalk-Dictionary-Android
+          path: Modutalk-Dictionary-Android.apk
+          if-no-files-found: error
