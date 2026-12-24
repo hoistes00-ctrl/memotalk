@@ -32,7 +32,7 @@ with sync_playwright() as p:
     t.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[{'x':box['x']+15,'y':box['y']+12}]})
     page.get_by_text('단어 찾기 · 뜻과 어원',exact=True).wait_for()
     t.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
-   else:msg.click(button='right')
+   else:msg.locator('.bubble').first.click(button='right')
    page.get_by_text('단어 찾기 · 뜻과 어원',exact=True).click()
    page.locator('[data-context]').get_by_text('reluctant',exact=True).click()
    expect(page.locator('[data-result]')).to_contain_text('꺼리는')
@@ -48,6 +48,6 @@ with sync_playwright() as p:
    assert not errors,errors
    print('Passed',width)
   finally:
-   print('errors',errors,'network',network)
+   print('errors',errors,'network',network,'dialog',page.locator('.sheet').all_inner_texts().__str__()[:450])
    c.close()
  b.close()

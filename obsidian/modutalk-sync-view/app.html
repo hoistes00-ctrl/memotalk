@@ -469,7 +469,7 @@ body{position:relative;margin:0}
 .lex *{box-sizing:border-box}
 #btn-lexicon{display:flex;align-items:center;gap:8px;padding:9px 15px;min-height:41px;font-weight:650;font-size:14px;flex:none;text-align:left;color:var(--ink);border-bottom:1px solid var(--line)}
 #btn-lexicon:hover{background:var(--surface-2)}
-#btn-lexicon svg{display:block;width:18px;height:18px}
+#btn-lexicon svg{flex:none;display:block;width:18px;height:18px}
 #btn-lexicon span:nth-child(2){font-weight:400;font-size:12px;color:var(--ink-2)}
 #btn-lexicon span:last-child{margin-left:auto;font-size:18px}
 .lex [data-result]{user-select:text;-webkit-user-select:text}
@@ -2812,6 +2812,15 @@ function roomsInSavedOrder(rooms, folderId) {
 let suppressClick = false;
 function bindLongPress(container, selector, fn, ignoreSelector=''){
   let timer = null, sx = 0, sy = 0, target = null;
+  // A held contact can synthesize a click on the new menu when lifted.
+  // Cancel only this release, leaving new touches and ordinary taps alone.
+  let heldTouch = false;
+  container.addEventListener('touchstart',()=>{heldTouch=false;},{passive:true});
+  container.addEventListener('touchcancel',()=>{heldTouch=false;},{passive:true});
+  container.addEventListener('touchend',event=>{
+    if(heldTouch&&event.cancelable)event.preventDefault();
+    heldTouch=false;
+  },{passive:false});
   const clear = () => { clearTimeout(timer); timer = null; };
   container.addEventListener('pointerdown', e => {
     if (msgSelectMode || e.button > 0 || (ignoreSelector && e.target.closest(ignoreSelector))) return;
@@ -2822,7 +2831,22 @@ function bindLongPress(container, selector, fn, ignoreSelector=''){
       if (msgSelectMode || sheetOpen || !target.isConnected) return;
       suppressClick = true;
       setTimeout(() => suppressClick = false, tuning.clickGuard);
+      heldTouch=e.pointerType==='touch';
       fn(target);
+      const overlay=sheetOpen?.el;
+      if(heldTouch && overlay){
+        const guard=ev=>{
+          if(ev.detail===0)return;
+          ev.preventDefault();ev.stopImmediatePropagation();release();
+        };
+        function release(){
+          overlay.removeEventListener('pointerdown',release,true);
+          overlay.removeEventListener('click',guard,true);
+        }
+        overlay.addEventListener('pointerdown',release,true);
+        overlay.addEventListener('click',guard,true);
+        setTimeout(release,750);
+      }
     }, tuning.hold);
   });
   container.addEventListener('pointermove', e => { if (timer && Math.hypot(e.clientX - sx, e.clientY - sy) > tuning.slop) clear(); });

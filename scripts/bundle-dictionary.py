@@ -32,7 +32,7 @@ if a.web:
  web=web.replace('<title>모두톡 17.5.0</title>','<title>모두톡 · 오프라인 사전</title>')
  web=web.replace('scheduleAppUpdatePrompt();\nif(window.ModutalkAndroidUpdates)', 'if(window.ModutalkAndroidUpdates)scheduleAppUpdatePrompt();\nif(window.ModutalkAndroidUpdates)')
  web=web.replace("    '모두톡에 오신 걸 환영해요.", "    '이 파일은 독립 실행판이에요. 메모는 이 브라우저에 저장돼요. 앱에 있는 메모와 별개이므로 파일을 옮기기 전에 백업해 주세요.',\n    '모두톡에 오신 걸 환영해요.")
- web=web.replace('<h1>모두톡</h1>','<h1>모두톡</h1>').replace("boot();\nfunction scheduleAppUpdatePrompt()", """boot().then(()=>{
+ web=web.replace("boot();\nfunction scheduleAppUpdatePrompt()", """boot().then(()=>{
     if(!location.hash && !localStorage.getItem('modutalk.lex.welcome')){
       localStorage.setItem('modutalk.lex.welcome','1');
       openModuDictionary('마음 나무 하늘 개화 reluctant ephemeral');
