@@ -4,23 +4,23 @@
   "repository": "hoistes00-ctrl/memotalk",
   "tag": "modutalk-v17.5.0",
   "files": {
-    "windows": "Modutalk-Setup-17.5.13-x64.exe",
-    "android": "Modutalk-Android-17.5.13.apk",
-    "portable": "Modutalk-Portable-17.5.13-x64.exe",
+    "windows": "Modutalk-Setup-17.5.15-x64.exe",
+    "android": "Modutalk-Android-17.5.15.apk",
+    "portable": "Modutalk-Portable-17.5.15-x64.exe",
     "obsidian": "Modutalk-Obsidian-17.5.0.zip"
   },
   "platforms": {
     "windows": {
-      "version": "17.5.13",
-      "tag": "modutalk-v17.5.13"
+      "version": "17.5.15",
+      "tag": "modutalk-v17.5.15"
     },
     "portable": {
-      "version": "17.5.13",
-      "tag": "modutalk-v17.5.13"
+      "version": "17.5.15",
+      "tag": "modutalk-v17.5.15"
     },
     "android": {
-      "version": "17.5.13",
-      "tag": "modutalk-v17.5.13"
+      "version": "17.5.15",
+      "tag": "modutalk-v17.5.15"
     }
   }
 }

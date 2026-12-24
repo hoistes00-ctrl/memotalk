@@ -160,6 +160,11 @@ function findMemoExpression() {
       toggle.click();
       return opened && top === list.getBoundingClientRect().top;
     })()`), 'Expanding status details does not move the list');
+    await evaluate("document.getElementById('btn-lexicon').click();true");
+    await until(()=>evaluate("!!document.querySelector('.lex [data-near] button')"));
+    await evaluate("document.querySelector('.lex input[type=search]').value='마음';document.querySelector('.lex form').requestSubmit();true");
+    await until(()=>evaluate("document.querySelector('.lex [data-result]').innerText.includes('용비어천가')"));
+    await evaluate("document.querySelector('.lex [data-close]').click();true");
     const roomButton = JSON.stringify(`.room[data-id="${oldMemo.roomId}"]`);
     await until(() => evaluate(`Boolean(document.querySelector(${roomButton})?.getClientRects().length)`));
     await evaluate(`document.querySelector(${roomButton}).click(); true`);
